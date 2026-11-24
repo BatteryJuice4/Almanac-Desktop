@@ -60,6 +60,11 @@ static SyncResult sync(bool merge = false)
         std::fprintf(stderr, "sync error: %s\n", qPrintable(e));
     }
     CHECK(r.ok());
+    if (getenv("SYNC_LOG")) {
+        for (const QString &l : r.log) {
+            std::fprintf(stderr, "  log: %s\n", qPrintable(l));
+        }
+    }
     return r;
 }
 
