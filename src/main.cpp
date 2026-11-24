@@ -6,6 +6,7 @@
 #include <QTimer>
 
 #include "dialogs.h"
+#include "link.h"
 #include "mainwindow.h"
 
 int main(int argc, char **argv)
@@ -27,6 +28,11 @@ int main(int argc, char **argv)
     QCommandLineOption tab("tab", QApplication::tr("Show tab N (0-3) first."), "N");
     QCommandLineOption syncOpt("sync", QApplication::tr("Sync with the card CARD first."), "CARD");
     args.addOption(syncOpt);
+    QCommandLineOption linkTcp("link-tcp",
+                               QApplication::tr("Sync over PDA Link with the simulator listening "
+                                                "on PORT (pda-sim's `phone socket PORT`)."),
+                               "PORT");
+    args.addOption(linkTcp);
     QCommandLineOption backupOpt("backup", QApplication::tr("Back up the card CARD first."), "CARD");
     QCommandLineOption restoreOpt("restore", QApplication::tr("Show the restore window for CARD."),
                                   "CARD");
@@ -63,6 +69,13 @@ int main(int argc, char **argv)
     if (args.isSet(syncOpt)) {
         w.syncWithCard(args.value(syncOpt));
     }
+    if (args.isSet(linkTcp)) {
+        QTimer::singleShot(0, &w, [&] {
+            quint16 port = (quint16)args.value(linkTcp).toUInt();
+            w.syncOverLink(new TcpLinkTransport(port), "tcp:" + QString::number(port),
+                           QApplication::tr("the simulator"));
+        });
+    }
     if (args.isSet(backupOpt)) {
         w.backUpCard(args.value(backupOpt));
     }
@@ -76,7 +89,8 @@ int main(int argc, char **argv)
         QTimer::singleShot(0, &w, [&] { w.restoreBackup(args.value(restoreOpt)); });
     }
     if (args.isSet(shot)) {
-        QTimer::singleShot(300, &w, [&] {
+        // (A sync with the simulator needs a moment: grab its result.)
+        QTimer::singleShot(args.isSet(linkTcp) ? 4000 : 300, &w, [&] {
             QWidget *top = QApplication::activeModalWidget();
             (top ? top : &w)->grab().save(args.value(shot));
             app.quit();

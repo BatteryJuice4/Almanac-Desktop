@@ -26,7 +26,7 @@ endif()
 include(${PDA_ROOT}/firmware/shared.cmake)
 
 # Qt is LGPLv3: link it dynamically (the default for distro and official Qt builds).
-find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network Bluetooth)
 
 # ---- The device's code, built for the PC ----------------------------------------------
 # The shared sources plus a HAL for the PC: host folders for storage (sim/fs_posix.c),
@@ -60,12 +60,15 @@ add_executable(almanac-desktop
     src/apps.cpp
     src/firmware.cpp
     src/dialogs.cpp
+    src/link.cpp
+    src/linksync.cpp
+    src/devicepicker.cpp
     src/tab.h # header-only QObject: listed so moc sees it
 )
 target_compile_options(almanac-desktop PRIVATE -Wall -Wextra)
 target_compile_definitions(almanac-desktop PRIVATE
     ALMANAC_DESKTOP_VERSION="${PROJECT_VERSION}")
-target_link_libraries(almanac-desktop PRIVATE almanac_core Qt6::Widgets)
+target_link_libraries(almanac-desktop PRIVATE almanac_core Qt6::Widgets Qt6::Network Qt6::Bluetooth)
 
 # ---- Tests -----------------------------------------------------------------------------
 enable_testing()
@@ -86,3 +89,17 @@ target_include_directories(test_apps PRIVATE src)
 target_link_libraries(test_apps PRIVATE almanac_core Qt6::Gui)
 add_test(NAME desktop.apps COMMAND test_apps ${CMAKE_CURRENT_BINARY_DIR}/test-apps
          ${ALMANAC_OS_DIR}/sdk/examples)
+
+# PDA Link: packets, and sync against the device simulator if one is built (the OS repo
+# beside this one: ../Pico-PDA/build-sim/pda-sim, or set ALMANAC_PDA_SIM).
+set(ALMANAC_PDA_SIM ${CMAKE_CURRENT_SOURCE_DIR}/../Pico-PDA/build-sim/pda-sim CACHE FILEPATH
+    "pda-sim for the PDA Link test (empty: packets only)")
+add_executable(test_linksync tests/test_linksync.cpp src/link.cpp src/linksync.cpp src/sync.cpp src/card.cpp)
+target_include_directories(test_linksync PRIVATE src)
+target_link_libraries(test_linksync PRIVATE almanac_core Qt6::Network Qt6::Bluetooth)
+set(linksync_args ${CMAKE_CURRENT_BINARY_DIR}/test-linksync ${ALMANAC_OS_DIR})
+if(ALMANAC_PDA_SIM AND EXISTS ${ALMANAC_PDA_SIM})
+    list(APPEND linksync_args ${ALMANAC_PDA_SIM})
+endif()
+add_test(NAME desktop.linksync COMMAND test_linksync ${linksync_args})
+set_tests_properties(desktop.linksync PROPERTIES TIMEOUT 180)

@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 
 #include <QAction>
+#include <QScopeGuard>
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDesktopServices>
@@ -24,9 +25,13 @@
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTimer>
+#include <QHostInfo>
 #include <QToolBar>
 
 #include "backup.h"
+#include "devicepicker.h"
+#include "link.h"
+#include "linksync.h"
 #include "calendartab.h"
 #include "dialogs.h"
 #include "card.h"
@@ -65,6 +70,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
                             "and the device's card"));
     syncAct_->setEnabled(false);
     connect(syncAct_, &QAction::triggered, this, [this] { syncWithCard(); });
+    linkAct_ = new QAction(tr("Sync over &Bluetooth"), this);
+    linkAct_->setShortcut(QKeySequence(tr("Ctrl+Shift+B")));
+    linkAct_->setToolTip(tr("Copy changes both ways between this folder and your Almanac, "
+                            "over Bluetooth"));
+    linkAct_->setEnabled(false);
+    connect(linkAct_, &QAction::triggered, this, [this] { syncOverBluetooth(false); });
+    auto *pickAct = new QAction(tr("Choose Bluetooth &Almanac…"), this);
+    pickAct->setToolTip(tr("Find your Almanac over Bluetooth (or another one) and sync with it"));
+    connect(pickAct, &QAction::triggered, this, [this] { syncOverBluetooth(true); });
     auto *backupAct = new QAction(tr("&Back Up Card…"), this);
     backupAct->setToolTip(tr("Copy the card's PDA folder into a dated backup on the PC"));
     connect(backupAct, &QAction::triggered, this, [this] { backUpCard(); });
@@ -103,6 +117,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addAction(reloadAct);
     file->addSeparator();
     file->addAction(syncAct_);
+    file->addAction(linkAct_);
+    file->addAction(pickAct);
     file->addSeparator();
     file->addAction(backupAct);
     file->addAction(restoreAct);
@@ -119,6 +135,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     tb->addAction(open);
     tb->addAction(reloadAct);
     tb->addAction(syncAct_);
+    tb->addAction(linkAct_);
 
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::tabChanged);
     statusBar()->showMessage(tr("Open a card (or a folder holding its PDA folder) to begin."));
@@ -158,6 +175,7 @@ bool MainWindow::openCard(const QString &folder, bool ask)
     setWindowTitle(tr("%1 — Almanac Desktop").arg(Card::instance().root()));
     tabs_->setEnabled(true);
     syncAct_->setEnabled(true);
+    linkAct_->setEnabled(true);
     lastTab_ = tabs_->currentIndex();
     static_cast<Tab *>(tabs_->currentWidget())->activate(true);
     return true;
@@ -215,27 +233,12 @@ void MainWindow::syncWithCard(const QString &cardArg)
                                                                .left(16));
     bool merge = sync.firstSync() || s.value(mergeKey).toBool();
     if (!merge) {
-        QStringList odd = sync.unfamiliarKinds();
-        if (!odd.isEmpty()) {
-            QMessageBox box(QMessageBox::Question, tr("Sync"),
-                            tr("This card does not look like the one synced last time (%1). "
-                               "It may be another card, or one restored from an old backup.")
-                                .arg(odd.join(", ")),
-                            QMessageBox::NoButton, this);
-            box.setInformativeText(tr("<b>Merge</b> copies what is missing on each side and "
-                                      "deletes nothing. <b>Sync</b> also deletes, on the PC, "
-                                      "what is no longer on the card."));
-            QPushButton *mergeBtn = box.addButton(tr("Merge"), QMessageBox::AcceptRole);
-            QPushButton *syncBtn = box.addButton(tr("Sync"), QMessageBox::DestructiveRole);
-            box.addButton(QMessageBox::Cancel);
-            box.setDefaultButton(mergeBtn);
-            box.exec();
-            if (box.clickedButton() != mergeBtn && box.clickedButton() != syncBtn) {
-                static_cast<Tab *>(tabs_->currentWidget())->activate(true);
-                return;
-            }
-            merge = box.clickedButton() == mergeBtn;
+        int answer = askMerge(sync.unfamiliarKinds(), tr("This card"));
+        if (answer < 0) {
+            static_cast<Tab *>(tabs_->currentWidget())->activate(true);
+            return;
         }
+        merge = answer == 1;
     }
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -246,19 +249,50 @@ void MainWindow::syncWithCard(const QString &cardArg)
     QApplication::restoreOverrideCursor();
     static_cast<Tab *>(tabs_->currentWidget())->activate(true);
 
+    statusBar()->showMessage(tr("Synced with %1.").arg(cardRoot));
+    showSyncResult(r, tr("Sync"), merge ? tr("Merged with the card.") : tr("Synced with the card."));
+}
+
+// -1: cancel, 0: sync, 1: merge. Asked when the other side does not look like last time.
+int MainWindow::askMerge(const QStringList &odd, const QString &what)
+{
+    if (odd.isEmpty()) {
+        return 0;
+    }
+    QMessageBox box(QMessageBox::Question, tr("Sync"),
+                    tr("%1 does not look like the one synced last time (%2). It may be another "
+                       "one, or one restored from an old backup.")
+                        .arg(what, odd.join(", ")),
+                    QMessageBox::NoButton, this);
+    box.setInformativeText(tr("<b>Merge</b> copies what is missing on each side and deletes "
+                              "nothing. <b>Sync</b> also deletes, on the PC, what is no longer "
+                              "there."));
+    QPushButton *mergeBtn = box.addButton(tr("Merge"), QMessageBox::AcceptRole);
+    QPushButton *syncBtn = box.addButton(tr("Sync"), QMessageBox::DestructiveRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(mergeBtn);
+    box.exec();
+    if (box.clickedButton() == mergeBtn) {
+        return 1;
+    }
+    return box.clickedButton() == syncBtn ? 0 : -1;
+}
+
+void MainWindow::showSyncResult(const SyncResult &r, const QString &title, const QString &head)
+{
     QString summary;
     if (r.changes() == 0) {
         summary = tr("Everything was already the same on both sides.");
     } else {
         QStringList parts;
         if (r.toCard) {
-            parts << tr("Copied to the card: %1").arg(r.toCard);
+            parts << tr("Copied to the Almanac: %1").arg(r.toCard);
         }
         if (r.toPc) {
             parts << tr("Copied to the PC: %1").arg(r.toPc);
         }
         if (r.deletedCard) {
-            parts << tr("Deleted on the card: %1").arg(r.deletedCard);
+            parts << tr("Deleted on the Almanac: %1").arg(r.deletedCard);
         }
         if (r.deletedPc) {
             parts << tr("Deleted on the PC: %1").arg(r.deletedPc);
@@ -268,12 +302,8 @@ void MainWindow::syncWithCard(const QString &cardArg)
         }
         summary = parts.join("\n");
     }
-    statusBar()->showMessage(tr("Synced with %1.").arg(cardRoot));
     QMessageBox *box = new QMessageBox(r.ok() ? QMessageBox::Information : QMessageBox::Warning,
-                                       tr("Sync"),
-                                       (merge ? tr("Merged with the card.") : tr("Synced with the card.")) +
-                                           "\n\n" + summary,
-                                       QMessageBox::Ok, this);
+                                       title, head + "\n\n" + summary, QMessageBox::Ok, this);
     box->setAttribute(Qt::WA_DeleteOnClose);
     if (!r.ok()) {
         box->setInformativeText(tr("Some data could not be synced:\n") + r.errors.join("\n"));
@@ -282,6 +312,104 @@ void MainWindow::syncWithCard(const QString &cardArg)
         box->setDetailedText(r.log.join("\n"));
     }
     box->open();
+}
+
+// ---- Sync over PDA Link (Bluetooth, or the simulator) ----------------------------------
+
+void MainWindow::syncOverBluetooth(bool choose)
+{
+    if (!Card::instance().isOpen()) {
+        return;
+    }
+    QBluetoothDeviceInfo dev = choose ? QBluetoothDeviceInfo() : DevicePicker::remembered();
+    if (!dev.isValid()) {
+        DevicePicker picker(this);
+        if (picker.exec() != QDialog::Accepted || !picker.device().isValid()) {
+            return;
+        }
+        dev = picker.device();
+        DevicePicker::remember(dev);
+    }
+    QString key = dev.address().isNull() ? dev.deviceUuid().toString() : dev.address().toString();
+    if (!syncOverLink(new BleLinkTransport(dev), "ble:" + key, DevicePicker::label(dev)) && !choose) {
+        if (QMessageBox::question(this, tr("Bluetooth Sync"),
+                                  tr("Look for your Almanac again (or choose another one)?")) ==
+            QMessageBox::Yes) {
+            syncOverBluetooth(true);
+        }
+    }
+}
+
+bool MainWindow::syncOverLink(LinkTransport *transport, const QString &deviceKey, const QString &label)
+{
+    Card &c = Card::instance();
+    transport->setParent(this);
+    auto done = qScopeGuard([transport] { transport->deleteLater(); });
+    if (!c.isOpen() || !leaveTab()) {
+        return true;
+    }
+    auto reactivate = qScopeGuard([this] { static_cast<Tab *>(tabs_->currentWidget())->activate(true); });
+    // One mirror and sync state per device and PC copy, in the app's own folder.
+    QString key = QCryptographicHash::hash((deviceKey + "|" + QDir(c.root()).canonicalPath()).toUtf8(),
+                                           QCryptographicHash::Sha1)
+                      .toHex()
+                      .left(16);
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/link/" + key;
+
+    QProgressDialog progress(tr("Connecting to %1…").arg(label), tr("Cancel"), 0, 0, this);
+    progress.setWindowTitle(tr("Bluetooth Sync"));
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(0);
+    progress.setMinimumWidth(380);
+    progress.show();
+    QApplication::processEvents();
+    auto step = [&progress](const QString &text) {
+        progress.setLabelText(text);
+        QApplication::processEvents();
+        return !progress.wasCanceled();
+    };
+
+    LinkClient client(transport);
+    QString why;
+    if (!client.open(20000, &why)) {
+        progress.close();
+        QMessageBox::warning(this, tr("Bluetooth Sync"), tr("Could not connect to %1.\n\n%2").arg(label, why));
+        return false;
+    }
+    LinkSync ls(&client, c.root(), dir);
+    step(tr("Waiting for the Almanac to open its sync screen…"));
+    const QString me = tr("Almanac Desktop on %1").arg(QHostInfo::localHostName());
+    if (!ls.start(me, &why) || !ls.pull(step, &why)) {
+        ls.finish();
+        client.close();
+        progress.close();
+        QMessageBox::warning(this, tr("Bluetooth Sync"), tr("The sync did not start.\n\n%1").arg(why));
+        return true;
+    }
+    bool merge = ls.firstSync() || ls.mergeNext();
+    if (!merge) {
+        progress.hide();
+        int answer = askMerge(ls.unfamiliarKinds(), tr("This Almanac's data"));
+        if (answer < 0) {
+            ls.finish();
+            client.close();
+            return true;
+        }
+        merge = answer == 1;
+        progress.show();
+    }
+    step(tr("Syncing…"));
+    SyncResult r = ls.run(merge, step);
+    ls.finish();
+    client.close();
+    progress.close();
+    reactivate.dismiss();
+    static_cast<Tab *>(tabs_->currentWidget())->activate(true);
+    QString name = ls.deviceName().isEmpty() ? label : ls.deviceName();
+    statusBar()->showMessage(tr("Synced with %1 over Bluetooth.").arg(name));
+    showSyncResult(r, tr("Bluetooth Sync"),
+                   merge ? tr("Merged with %1.").arg(name) : tr("Synced with %1.").arg(name));
+    return true;
 }
 
 QString MainWindow::backupFolder() const

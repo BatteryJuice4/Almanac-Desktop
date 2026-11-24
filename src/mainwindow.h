@@ -6,6 +6,8 @@
 class QAction;
 class QTabWidget;
 class Tab;
+class LinkTransport;
+struct SyncResult;
 
 class MainWindow : public QMainWindow
 {
@@ -22,6 +24,12 @@ class MainWindow : public QMainWindow
     void restoreBackup(const QString &card = {});
     // The Apps on Card window for a card (asked for if empty); installs `app` first if set.
     void manageApps(const QString &card = {}, const QString &app = {});
+    // Syncs the open folder with the Almanac used last over Bluetooth (`choose`, or none
+    // yet: find one first).
+    void syncOverBluetooth(bool choose);
+    // Syncs over a PDA Link connection (taken over); `deviceKey` names the device's sync
+    // state. False if it could not connect.
+    bool syncOverLink(LinkTransport *transport, const QString &deviceKey, const QString &label);
 
   protected:
     void closeEvent(QCloseEvent *e) override;
@@ -34,8 +42,11 @@ class MainWindow : public QMainWindow
     QString askCard(const QString &title, const QString &given);
     QString backupFolder() const;
     void afterCardChanged(const QString &cardRoot);
+    int askMerge(const QStringList &odd, const QString &what);
+    void showSyncResult(const SyncResult &r, const QString &title, const QString &head);
 
     QTabWidget *tabs_;
     int lastTab_ = -1;
     QAction *syncAct_;
+    QAction *linkAct_;
 };

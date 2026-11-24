@@ -24,7 +24,9 @@ ctest --test-dir build --output-on-failure
 QT_QPA_PLATFORM=offscreen ./build/almanac-desktop FOLDER --tab N [--sync CARD] --screenshot out.png
 ```
 
-Needs Qt 6.2+ (qt6-base; qt6-connectivity for Bluetooth later). The project drive is
+Needs Qt 6.2+ (qt6-base, qt6-connectivity). `test_linksync` needs the OS repo's simulator
+built (`../Pico-PDA/build-sim/pda-sim`, or `-DALMANAC_PDA_SIM=`); without it only packets
+are tested. The project drive is
 nearly full: check free space before installing anything large.
 
 ## Rules
@@ -53,9 +55,11 @@ nearly full: check free space before installing anything large.
 ## Layout
 
 ```
-src/        the app: main window, one tab per data set, card access, sync
+src/        the app: main window, one tab per data set, card access, sync (records.h: one
+            side of a sync; link.cpp + linksync.cpp: PDA Link over Bluetooth or TCP)
 core/       desktop_hal.c: the device HAL on a PC (clock, random, app heap, logging)
-tests/      test_card (editing), test_sync, test_backup, test_apps (apps and UF2 checks)
+tests/      test_card (editing), test_sync, test_backup, test_apps (apps and UF2 checks),
+            test_linksync (packets; sync with pda-sim)
 os/         the Almanac OS repo (submodule, pinned)
 ```
 
@@ -66,6 +70,7 @@ os/         the Almanac OS repo (submodule, pinned)
 - [x] Backup and restore of the card's `PDA/` folder (2026-11-24, `src/backup.cpp`).
 - [x] Install Lua apps (`.pda`) and firmware updates (UF2) (2026-11-24, `src/apps.cpp`,
       `src/firmware.cpp`, `src/dialogs.cpp`; the UF2 copy is untested with a real device).
-- [ ] Sync over Bluetooth LE (PDA Link, `os/docs/link.md`).
+- [x] Sync over Bluetooth LE (PDA Link, `os/docs/link.md`) (2026-11-24, `src/linksync.cpp`;
+      tested against the simulator over TCP, untested with real Bluetooth hardware).
 - [ ] Import / export for Google, Outlook, Thunderbird (standard files).
 - [ ] Windows and macOS builds (need CI or those computers; no remote yet).

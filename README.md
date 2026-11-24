@@ -47,6 +47,30 @@ both ways (`src/sync.cpp`):
 - The sync state (a checksum of each side's copy of every record) is kept in the app's
   own data folder, one file per PC copy: nothing extra is written to the card.
 
+## Sync over Bluetooth
+
+**File ▸ Sync over Bluetooth** (Ctrl+Shift+B) syncs the open folder with the Almanac
+itself over Bluetooth LE, with the same rules as the card sync. It uses the device's PDA
+Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
+
+- **Pairing, once:** turn Bluetooth on in the Almanac's Settings ▸ Bluetooth and tap
+  **Pair Phone**, then pair from the computer's Bluetooth settings (or `bluetoothctl`)
+  and type the passkey the Almanac shows. The computer takes the Almanac's one phone
+  place. **File ▸ Choose Bluetooth Almanac…** finds Almanacs nearby; the one chosen is
+  remembered.
+- During a sync the Almanac shows its Phone Sync screen; tapping Cancel there stops it.
+- How it works: the device's data is read into a copy on the PC (the "mirror", in the
+  app's data folder under `link/`, one per device and PC folder), the card sync runs
+  between the PC folder and the mirror, and what changed in the mirror is sent to the
+  device. The changed kinds are read back, so the sync state matches what the device
+  saved; new memos get the name the device gave them on both sides. Kinds that did not
+  change since the last sync (same `rev`) are not read again, so a sync with nothing to
+  do is a few short messages.
+- If sending stops part way (out of range, cancelled), the next sync is a merge: nothing
+  is deleted because of it.
+- Tested against the device simulator (`pda-sim`'s `phone socket`) by `test_linksync`;
+  untested with a real device until the hardware exists.
+
 ## Backup and restore
 
 - **File ▸ Back Up Card** copies the card's whole `PDA/` folder (data, books, sketches,
@@ -77,13 +101,12 @@ both ways (`src/sync.cpp`):
   where the device keeps its settings. It then waits for the device in update mode (the
   **RP2350** drive) and copies the file to it. The card's data is not touched.
 
-Planned (CLAUDE.md, Phase 11): installing Lua apps and
-firmware updates, Bluetooth sync (PDA Link), import and export for other programs.
+Planned (CLAUDE.md, Phase 11): import and export for other programs.
 
 ## Building
 
-Needs CMake 3.21+, a C/C++ compiler and Qt 6.2 or later (Qt Base; Qt Connectivity for
-Bluetooth later). On Arch Linux: `pacman -S qt6-base qt6-connectivity qt6-tools`.
+Needs CMake 3.21+, a C/C++ compiler and Qt 6.2 or later (Qt Base, and Qt Connectivity
+for Bluetooth). On Arch Linux: `pacman -S qt6-base qt6-connectivity qt6-tools`.
 
 ```bash
 git submodule update --init os        # the device OS code (not its own submodules)
@@ -96,7 +119,12 @@ ctest --test-dir build --output-on-failure
 dialog on top) and quits, for checking it without a screen; `--sync CARD` syncs the open
 folder with CARD first, `--backup CARD` backs CARD up, `--restore CARD` shows the restore
 window, `--apps CARD [--install-app FOLDER]` the apps window, `--firmware FILE` the firmware
-update.
+update, `--link-tcp PORT` syncs over PDA Link with the simulator (`pda-sim` running a script
+with `phone socket PORT`, e.g. the OS's `tests/web/link.txt`).
+
+`test_linksync` runs three sync sessions against the simulator built in the OS repo next
+to this one (`../Pico-PDA/build-sim/pda-sim`; set `ALMANAC_PDA_SIM` for another). Without
+it, only the packet checks run.
 
 ## The OS code
 
