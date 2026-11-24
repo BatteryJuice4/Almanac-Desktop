@@ -56,6 +56,7 @@ add_executable(almanac-desktop
     src/todotab.cpp
     src/memotab.cpp
     src/sync.cpp
+    src/backup.cpp
     src/tab.h # header-only QObject: listed so moc sees it
 )
 target_compile_options(almanac-desktop PRIVATE -Wall -Wextra)
@@ -73,3 +74,7 @@ add_executable(test_sync tests/test_sync.cpp src/sync.cpp src/card.cpp)
 target_include_directories(test_sync PRIVATE src)
 target_link_libraries(test_sync PRIVATE almanac_core Qt6::Core)
 add_test(NAME desktop.sync COMMAND test_sync ${CMAKE_CURRENT_BINARY_DIR}/test-sync)
+add_executable(test_backup tests/test_backup.cpp src/backup.cpp)
+target_include_directories(test_backup PRIVATE src)
+target_link_libraries(test_backup PRIVATE Qt6::Core)
+add_test(NAME desktop.backup COMMAND test_backup ${CMAKE_CURRENT_BINARY_DIR}/test-backup)
