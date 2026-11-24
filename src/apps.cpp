@@ -12,11 +12,6 @@ extern "C" {
 #include "pda.h"
 }
 
-int Apps::maxApps()
-{
-    return PKG_MAX;
-}
-
 int Apps::deviceApi()
 {
     return PDA_API_VERSION;
@@ -101,15 +96,6 @@ bool Apps::install(const AppPackage &pkg, const QString &cardRoot, QString *why)
     QString apps = cardRoot + "/PDA/apps";
     QString dest = apps + "/" + pkg.id + ".pda";
     bool replacing = QFileInfo(dest).isDir();
-    if (!replacing) {
-        int n = (int)QDir(apps).entryList({"*.pda"}, QDir::Dirs | QDir::NoDotAndDotDot).size();
-        if (n >= PKG_MAX) {
-            *why = QObject::tr("The card already has %1 apps, the most the device shows. Delete "
-                               "one first.")
-                       .arg(n);
-            return false;
-        }
-    }
     if (QDir(pkg.path).canonicalPath() == QDir(dest).canonicalPath()) {
         *why = QObject::tr("%1 is already installed on this card.").arg(pkg.name);
         return false;

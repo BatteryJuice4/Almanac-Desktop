@@ -70,7 +70,7 @@ both ways (`src/sync.cpp`):
   `manifest.json`, an app API this system knows) and copies it into `PDA/apps/`. A newer
   version replaces the installed one after asking; the app's saved data is kept. The
   copy is finished as `<id>.pda.installing` (not listed by the device) and swapped in
-  only when complete. The device shows up to 24 apps. **Delete** removes an app and its
+  only when complete. There is no set number of apps. **Delete** removes an app and its
   data, like Delete App on the device.
 - **File ▸ Update Firmware** takes a `.uf2` file and checks it: RP2350 Arm firmware (not
   RP2040 or RISC-V), starting at the beginning of flash and ending below the top 1 MB,

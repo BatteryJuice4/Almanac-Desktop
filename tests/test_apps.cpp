@@ -105,17 +105,16 @@ int main(int argc, char **argv)
     CHECK(!Apps::readPackage(src + "/plain", &bad, &why));
     CHECK(Apps::installed(card).size() == 1);
 
-    // ---- The device lists at most maxApps(): a new one beyond that is refused.
-    for (int i = 1; i < Apps::maxApps(); i++) {
-        QDir().mkpath(card + QString("/PDA/apps/app%1.pda").arg(i));
+    // ---- No set number of apps: 40 more install and are all listed.
+    for (int i = 0; i < 40; i++) {
+        QString d = src + QString("/many/m%1.pda").arg(i, 2, 10, QLatin1Char('0'));
+        makeApp(d, QString("{\"name\": \"Many %1\", \"api\": 1}").arg(i, 2, 10, QLatin1Char('0')).toUtf8());
+        AppPackage m;
+        CHECK(Apps::readPackage(d, &m, &why) && Apps::install(m, card, &why));
     }
-    makeApp(src + "/onemore.pda", "{\"api\": 1}");
-    AppPackage more;
-    CHECK(Apps::readPackage(src + "/onemore.pda", &more, &why));
-    CHECK(!Apps::install(more, card, &why));
-    CHECK(Apps::install(v2, card, &why)); /* replacing is still fine */
-    for (int i = 1; i < Apps::maxApps(); i++) {
-        QDir(card + QString("/PDA/apps/app%1.pda").arg(i)).removeRecursively();
+    CHECK(Apps::installed(card).size() == 41);
+    for (int i = 0; i < 40; i++) {
+        CHECK(Apps::remove(QString("m%1").arg(i, 2, 10, QLatin1Char('0')), card, &why));
     }
 
     // ---- Delete removes the app and its data.

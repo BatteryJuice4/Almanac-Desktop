@@ -20,8 +20,7 @@ struct AppPackage {
 
 namespace Apps
 {
-// The most apps the device lists, and the app API version of the OS this was built with.
-int maxApps();
+// The app API version of the OS this was built with. (There is no set number of apps.)
 int deviceApi();
 
 // Checks a package folder (named <id>.pda). False, with a reason, if the device would not

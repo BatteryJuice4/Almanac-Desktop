@@ -78,10 +78,10 @@ void AppsDialog::refresh()
         item->setToolTip(a.path);
     }
     head_->setText(apps.isEmpty() ? tr("No apps installed on %1.").arg(card_)
-                                  : tr("%1 of up to %2 apps installed on %3:")
-                                        .arg(apps.size())
-                                        .arg(Apps::maxApps())
-                                        .arg(card_));
+                                  : tr("%1 installed on %2:")
+                                        .arg(apps.size() == 1 ? tr("1 app")
+                                                              : tr("%1 apps").arg(apps.size()),
+                                             card_));
     list_->setCurrentRow(apps.isEmpty() ? -1 : 0);
     delete_->setEnabled(!apps.isEmpty());
 }
