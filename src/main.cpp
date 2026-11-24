@@ -33,6 +33,10 @@ int main(int argc, char **argv)
                                                 "on PORT (pda-sim's `phone socket PORT`)."),
                                "PORT");
     args.addOption(linkTcp);
+    QCommandLineOption importOpt("import", QApplication::tr("Import FILE (may be repeated)."), "FILE");
+    QCommandLineOption exportOpt("export", QApplication::tr("Export everything into DIR."), "DIR");
+    args.addOption(importOpt);
+    args.addOption(exportOpt);
     QCommandLineOption backupOpt("backup", QApplication::tr("Back up the card CARD first."), "CARD");
     QCommandLineOption restoreOpt("restore", QApplication::tr("Show the restore window for CARD."),
                                   "CARD");
@@ -75,6 +79,12 @@ int main(int argc, char **argv)
             w.syncOverLink(new TcpLinkTransport(port), "tcp:" + QString::number(port),
                            QApplication::tr("the simulator"));
         });
+    }
+    if (args.isSet(importOpt)) {
+        QTimer::singleShot(0, &w, [&] { w.importFiles(args.values(importOpt)); });
+    }
+    if (args.isSet(exportOpt)) {
+        QTimer::singleShot(0, &w, [&] { w.exportData(args.value(exportOpt)); });
     }
     if (args.isSet(backupOpt)) {
         w.backUpCard(args.value(backupOpt));

@@ -1,6 +1,8 @@
 #include "mainwindow.h"
 
 #include <QAction>
+#include <QCheckBox>
+#include <QGroupBox>
 #include <QScopeGuard>
 #include <QApplication>
 #include <QCryptographicHash>
@@ -32,6 +34,7 @@
 #include "devicepicker.h"
 #include "link.h"
 #include "linksync.h"
+#include "transfer.h"
 #include "calendartab.h"
 #include "dialogs.h"
 #include "card.h"
@@ -79,6 +82,18 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     auto *pickAct = new QAction(tr("Choose Bluetooth &Almanac…"), this);
     pickAct->setToolTip(tr("Find your Almanac over Bluetooth (or another one) and sync with it"));
     connect(pickAct, &QAction::triggered, this, [this] { syncOverBluetooth(true); });
+    importAct_ = new QAction(tr("&Import…"), this);
+    importAct_->setShortcut(QKeySequence(tr("Ctrl+I")));
+    importAct_->setToolTip(tr("Add calendars, contacts, tasks or text files from Google, Outlook, "
+                              "Thunderbird and others"));
+    importAct_->setEnabled(false);
+    connect(importAct_, &QAction::triggered, this, [this] { importFiles(); });
+    exportAct_ = new QAction(tr("&Export…"), this);
+    exportAct_->setShortcut(QKeySequence(tr("Ctrl+E")));
+    exportAct_->setToolTip(tr("Save the calendar, contacts, to-dos and memos as files other "
+                              "programs read"));
+    exportAct_->setEnabled(false);
+    connect(exportAct_, &QAction::triggered, this, [this] { exportData(); });
     auto *backupAct = new QAction(tr("&Back Up Card…"), this);
     backupAct->setToolTip(tr("Copy the card's PDA folder into a dated backup on the PC"));
     connect(backupAct, &QAction::triggered, this, [this] { backUpCard(); });
@@ -119,6 +134,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addAction(syncAct_);
     file->addAction(linkAct_);
     file->addAction(pickAct);
+    file->addSeparator();
+    file->addAction(importAct_);
+    file->addAction(exportAct_);
     file->addSeparator();
     file->addAction(backupAct);
     file->addAction(restoreAct);
@@ -176,6 +194,8 @@ bool MainWindow::openCard(const QString &folder, bool ask)
     tabs_->setEnabled(true);
     syncAct_->setEnabled(true);
     linkAct_->setEnabled(true);
+    importAct_->setEnabled(true);
+    exportAct_->setEnabled(true);
     lastTab_ = tabs_->currentIndex();
     static_cast<Tab *>(tabs_->currentWidget())->activate(true);
     return true;
@@ -311,6 +331,163 @@ void MainWindow::showSyncResult(const SyncResult &r, const QString &title, const
     if (!r.log.isEmpty()) {
         box->setDetailedText(r.log.join("\n"));
     }
+    box->open();
+}
+
+// ---- Import and export ---------------------------------------------------------------
+
+void MainWindow::importFiles(QStringList files)
+{
+    Card &c = Card::instance();
+    if (!c.isOpen() || !leaveTab()) {
+        return;
+    }
+    QSettings s;
+    if (files.isEmpty()) {
+        files = QFileDialog::getOpenFileNames(this, tr("Import Files"), s.value("transfer/in").toString(),
+                                              transfer::importFilter());
+    }
+    if (files.isEmpty()) {
+        static_cast<Tab *>(tabs_->currentWidget())->activate(true);
+        return;
+    }
+    s.setValue("transfer/in", QFileInfo(files.first()).absolutePath());
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QStringList lines, problems, details;
+    int added = 0, updated = 0, unchanged = 0;
+    for (const QString &f : files) {
+        transfer::ImportResult r = transfer::importFile(c.root(), f);
+        QString name = QFileInfo(f).fileName();
+        added += r.added;
+        updated += r.updated;
+        unchanged += r.unchanged;
+        if (!r.ok()) {
+            problems << name + ": " + r.errors.join(" ");
+        }
+        details << tr("%1: %2 new, %3 updated, %4 already here").arg(name).arg(r.added).arg(r.updated).arg(r.unchanged);
+        for (const QString &n : r.notes) {
+            details << "  " + n;
+        }
+    }
+    QApplication::restoreOverrideCursor();
+    static_cast<Tab *>(tabs_->currentWidget())->activate(true);
+    if (added || updated) {
+        lines << tr("New: %1").arg(added);
+        if (updated) {
+            lines << tr("Updated: %1").arg(updated);
+        }
+    }
+    if (unchanged) {
+        lines << tr("Already here, unchanged: %1").arg(unchanged);
+    }
+    if (lines.isEmpty() && problems.isEmpty()) {
+        lines << tr("The files held nothing to import.");
+    }
+    statusBar()->showMessage(tr("Imported %n file(s).", nullptr, files.size()));
+    auto *box = new QMessageBox(problems.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
+                                tr("Import"),
+                                tr("Imported %n file(s).", nullptr, files.size()) + "\n\n" + lines.join("\n"),
+                                QMessageBox::Ok, this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    if (!problems.isEmpty()) {
+        box->setInformativeText(tr("Some files could not be imported:\n") + problems.join("\n"));
+    }
+    box->setDetailedText(details.join("\n"));
+    box->open();
+}
+
+void MainWindow::exportData(const QString &dirArg)
+{
+    Card &c = Card::instance();
+    if (!c.isOpen() || !leaveTab()) {
+        return;
+    }
+    auto reactivate = qScopeGuard([this] { static_cast<Tab *>(tabs_->currentWidget())->activate(true); });
+    QSettings s;
+    transfer::ExportOptions opt;
+    QString dir = dirArg;
+    if (dir.isEmpty()) {
+        QDialog dlg(this);
+        dlg.setWindowTitle(tr("Export"));
+        auto *lay = new QVBoxLayout(&dlg);
+        auto *what = new QGroupBox(tr("Save as files other programs read:"), &dlg);
+        auto *wl = new QVBoxLayout(what);
+        struct Choice {
+            QCheckBox *box;
+            bool *flag;
+            const char *key;
+        };
+        QList<Choice> choices = {
+            {new QCheckBox(tr("Calendar (.ics): Google Calendar, Outlook, Thunderbird, Apple"), what),
+             &opt.calendar, "calendar"},
+            {new QCheckBox(tr("Contacts (.vcf): Google Contacts, Thunderbird, Apple"), what), &opt.contactsVcf,
+             "vcf"},
+            {new QCheckBox(tr("Contacts for Outlook (.csv)"), what), &opt.contactsCsv, "csv"},
+            {new QCheckBox(tr("To-dos as tasks (.ics): Thunderbird"), what), &opt.todos, "todos"},
+            {new QCheckBox(tr("Memos as text files (a folder of .txt files)"), what), &opt.memos, "memos"},
+        };
+        for (const Choice &ch : choices) {
+            ch.box->setChecked(s.value(QString("transfer/") + ch.key, true).toBool());
+            wl->addWidget(ch.box);
+        }
+        lay->addWidget(what);
+        auto *priv = new QCheckBox(tr("Leave out private records"), &dlg);
+        priv->setChecked(s.value("transfer/skipPrivate", false).toBool());
+        lay->addWidget(priv);
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+        buttons->button(QDialogButtonBox::Ok)->setText(tr("Choose Folder…"));
+        connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+        lay->addWidget(buttons);
+        if (dlg.exec() != QDialog::Accepted) {
+            return;
+        }
+        for (const Choice &ch : choices) {
+            *ch.flag = ch.box->isChecked();
+            s.setValue(QString("transfer/") + ch.key, *ch.flag);
+        }
+        opt.skipPrivate = priv->isChecked();
+        s.setValue("transfer/skipPrivate", opt.skipPrivate);
+        if (transfer::exportNames(opt).isEmpty()) {
+            return;
+        }
+        dir = QFileDialog::getExistingDirectory(this, tr("Export into which folder?"),
+                                                s.value("transfer/out", QDir::homePath()).toString());
+        if (dir.isEmpty()) {
+            return;
+        }
+        QStringList there;
+        for (const QString &n : transfer::exportNames(opt)) {
+            if (QFileInfo::exists(dir + "/" + n)) {
+                there << n;
+            }
+        }
+        if (!there.isEmpty() &&
+            QMessageBox::question(this, tr("Export"),
+                                  tr("Replace these in %1?\n\n%2").arg(dir, there.join("\n"))) != QMessageBox::Yes) {
+            return;
+        }
+        s.setValue("transfer/out", dir);
+    }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QStringList errors;
+    QStringList written = transfer::exportTo(c.root(), dir, opt, &errors);
+    QApplication::restoreOverrideCursor();
+    QStringList names;
+    for (const QString &w : written) {
+        names << QFileInfo(w).fileName();
+    }
+    statusBar()->showMessage(tr("Exported to %1.").arg(dir));
+    auto *box = new QMessageBox(errors.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
+                                tr("Export"), tr("Saved in %1:\n\n%2").arg(dir, names.join("\n")),
+                                QMessageBox::Ok, this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    if (!errors.isEmpty()) {
+        box->setInformativeText(errors.join("\n"));
+    }
+    QPushButton *show = box->addButton(tr("Show Folder"), QMessageBox::ActionRole);
+    box->setEscapeButton(QMessageBox::Ok);
+    connect(show, &QPushButton::clicked, this, [dir] { QDesktopServices::openUrl(QUrl::fromLocalFile(dir)); });
     box->open();
 }
 

@@ -63,6 +63,7 @@ add_executable(almanac-desktop
     src/link.cpp
     src/linksync.cpp
     src/devicepicker.cpp
+    src/transfer.cpp
     src/tab.h # header-only QObject: listed so moc sees it
 )
 target_compile_options(almanac-desktop PRIVATE -Wall -Wextra)
@@ -103,3 +104,8 @@ if(ALMANAC_PDA_SIM AND EXISTS ${ALMANAC_PDA_SIM})
 endif()
 add_test(NAME desktop.linksync COMMAND test_linksync ${linksync_args})
 set_tests_properties(desktop.linksync PROPERTIES TIMEOUT 180)
+
+add_executable(test_transfer tests/test_transfer.cpp src/transfer.cpp src/card.cpp)
+target_include_directories(test_transfer PRIVATE src)
+target_link_libraries(test_transfer PRIVATE almanac_core Qt6::Core)
+add_test(NAME desktop.transfer COMMAND test_transfer ${CMAKE_CURRENT_BINARY_DIR}/test-transfer)

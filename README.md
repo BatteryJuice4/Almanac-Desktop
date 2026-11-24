@@ -71,6 +71,26 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
 - Tested against the device simulator (`pda-sim`'s `phone socket`) by `test_linksync`;
   untested with a real device until the hardware exists.
 
+## Import and export
+
+**File ▸ Import…** (Ctrl+I) adds files from other programs to the open folder;
+**File ▸ Export…** (Ctrl+E) saves files they read (`src/transfer.cpp`):
+
+| | Import | Export |
+|---|---|---|
+| Calendar | iCalendar `.ics` (Google Calendar, Outlook, Thunderbird, Apple) | `Almanac Calendar.ics` |
+| Contacts | vCard `.vcf`; CSV from Google, Outlook or Thunderbird (columns found by name) | `Almanac Contacts.vcf` (Google, Thunderbird, Apple) and `Almanac Contacts (Outlook).csv` (desktop Outlook reads only the first card of a .vcf) |
+| To-dos | tasks (VTODO) in an `.ics` (Thunderbird) | `Almanac To Do.ics` |
+| Memos | `.txt` / `.md` files, one memo each | a folder of `.txt` files named by title |
+
+- Importing the same file again changes nothing: records are matched by UID, or for
+  contacts without one by name plus a shared e-mail or phone number. A changed record is
+  updated. A contact matched by name gets the file's non-empty fields filled in through
+  the device's own code, so what the file lacks (a photo, a second address) is kept.
+- Export can leave out private records. The device keeps one address per contact, so the
+  Outlook file has it in the Home columns. To-dos longer than the device's 95 bytes are
+  cut on import (and reported); task descriptions are not kept.
+
 ## Backup and restore
 
 - **File ▸ Back Up Card** copies the card's whole `PDA/` folder (data, books, sketches,
@@ -101,7 +121,7 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
   where the device keeps its settings. It then waits for the device in update mode (the
   **RP2350** drive) and copies the file to it. The card's data is not touched.
 
-Planned (CLAUDE.md, Phase 11): import and export for other programs.
+Planned (CLAUDE.md, Phase 11): Windows and macOS builds.
 
 ## Building
 
@@ -119,7 +139,7 @@ ctest --test-dir build --output-on-failure
 dialog on top) and quits, for checking it without a screen; `--sync CARD` syncs the open
 folder with CARD first, `--backup CARD` backs CARD up, `--restore CARD` shows the restore
 window, `--apps CARD [--install-app FOLDER]` the apps window, `--firmware FILE` the firmware
-update, `--link-tcp PORT` syncs over PDA Link with the simulator (`pda-sim` running a script
+update, `--import FILE` (repeatable) imports, `--export DIR` exports everything, `--link-tcp PORT` syncs over PDA Link with the simulator (`pda-sim` running a script
 with `phone socket PORT`, e.g. the OS's `tests/web/link.txt`).
 
 `test_linksync` runs three sync sessions against the simulator built in the OS repo next

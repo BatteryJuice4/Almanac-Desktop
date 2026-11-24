@@ -30,6 +30,10 @@ class MainWindow : public QMainWindow
     // Syncs over a PDA Link connection (taken over); `deviceKey` names the device's sync
     // state. False if it could not connect.
     bool syncOverLink(LinkTransport *transport, const QString &deviceKey, const QString &label);
+    // Imports files into the open folder (asks for them if empty).
+    void importFiles(QStringList files = {});
+    // Exports the open folder's data (asks what and where if `dir` is empty; else all).
+    void exportData(const QString &dir = {});
 
   protected:
     void closeEvent(QCloseEvent *e) override;
@@ -49,4 +53,6 @@ class MainWindow : public QMainWindow
     int lastTab_ = -1;
     QAction *syncAct_;
     QAction *linkAct_;
+    QAction *importAct_;
+    QAction *exportAct_;
 };

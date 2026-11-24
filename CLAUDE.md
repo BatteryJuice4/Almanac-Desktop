@@ -59,7 +59,7 @@ src/        the app: main window, one tab per data set, card access, sync (recor
             side of a sync; link.cpp + linksync.cpp: PDA Link over Bluetooth or TCP)
 core/       desktop_hal.c: the device HAL on a PC (clock, random, app heap, logging)
 tests/      test_card (editing), test_sync, test_backup, test_apps (apps and UF2 checks),
-            test_linksync (packets; sync with pda-sim)
+            test_linksync (packets; sync with pda-sim), test_transfer (import/export)
 os/         the Almanac OS repo (submodule, pinned)
 ```
 
@@ -72,5 +72,6 @@ os/         the Almanac OS repo (submodule, pinned)
       `src/firmware.cpp`, `src/dialogs.cpp`; the UF2 copy is untested with a real device).
 - [x] Sync over Bluetooth LE (PDA Link, `os/docs/link.md`) (2026-11-24, `src/linksync.cpp`;
       tested against the simulator over TCP, untested with real Bluetooth hardware).
-- [ ] Import / export for Google, Outlook, Thunderbird (standard files).
+- [x] Import / export for Google, Outlook, Thunderbird (standard files) (2026-11-24,
+      `src/transfer.cpp`, `tests/test_transfer.cpp`).
 - [ ] Windows and macOS builds (need CI or those computers; no remote yet).
