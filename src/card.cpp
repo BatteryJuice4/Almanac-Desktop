@@ -8,6 +8,7 @@
 extern "C" {
 #include "fs_posix.h"
 #include "hal.h"
+#include "os/dbindex.h"
 #include "os/os.h"
 #include "os/tz.h"
 }
@@ -92,7 +93,8 @@ int Card::use(Data d, bool reload)
             return 0;
         }
     }
-    addr_db_close(); // Address keeps contacts.vcf open between card reads
+    addr_db_close(); // Address and Date Book keep their files open between reads
+    dbk_db_close();
     os_app_heap_release(0);
     current_ = None;
     int n = -1;
@@ -121,6 +123,8 @@ int Card::use(Data d, bool reload)
 void Card::useFolder(const QString &root)
 {
     addr_db_close();
+    dbk_db_close();
+    dbx_forget(); // index copies in memory: the other folder may hold the same files
     os_app_heap_release(0);
     current_ = None;
     fs_posix_set_sd_dir((root.isEmpty() ? root_ : root).toUtf8().constData());
