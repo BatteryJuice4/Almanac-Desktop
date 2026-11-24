@@ -1,4 +1,4 @@
-# Almanac Desktop: the companion app for the PC (Qt 6, C++17). See desktop/README.md.
+# Almanac Desktop: the companion app for the PC (Qt 6, C++17). See README.md.
 #
 # It links the firmware's own shared C code (file formats: .vcf, .ics, .json, .md) so the
 # PC and the device always read and write the files the same way.
@@ -16,7 +16,13 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug)
 endif()
 
-get_filename_component(PDA_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)
+# The device OS repo, as a git submodule pinned to a commit (README: "The OS code").
+set(ALMANAC_OS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/os CACHE PATH "Almanac OS checkout")
+get_filename_component(PDA_ROOT ${ALMANAC_OS_DIR} ABSOLUTE)
+if(NOT EXISTS ${PDA_ROOT}/firmware/shared.cmake)
+    message(FATAL_ERROR "No Almanac OS code in ${PDA_ROOT}: run "
+                        "'git submodule update --init os' (or set ALMANAC_OS_DIR)")
+endif()
 include(${PDA_ROOT}/firmware/shared.cmake)
 
 # Qt is LGPLv3: link it dynamically (the default for distro and official Qt builds).

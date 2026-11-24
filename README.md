@@ -17,10 +17,10 @@ reader), or on any folder that holds a `PDA/` folder (a backup, for example).
 - **Memos**: list by title and an editor; Private.
 
 Every change is saved to the card at once, through the same C code as the device
-(`firmware/apps/*/*_db.c`, `os/vtext.c`, `os/json.c`), so the files stay exactly what the
+(`os/firmware/apps/*/*_db.c`, `os/firmware/os/vtext.c`, `os/firmware/os/json.c`), so the files stay exactly what the
 device expects: the parts of a record the device does not understand are kept as they
 were, damaged files are shown read-only and never overwritten, and each change gets a
-change time (`docs/decisions.md`, 2026-11-24). Just opening and browsing a card changes
+change time (`os/docs/decisions.md`, 2026-11-24). Just opening and browsing a card changes
 nothing.
 
 ## Sync with the card
@@ -56,19 +56,36 @@ Needs CMake 3.21+, a C/C++ compiler and Qt 6.2 or later (Qt Base; Qt Connectivit
 Bluetooth later). On Arch Linux: `pacman -S qt6-base qt6-connectivity qt6-tools`.
 
 ```bash
-cmake -S desktop -B build-desktop -G Ninja && cmake --build build-desktop
-./build-desktop/almanac-desktop /run/media/$USER/CARD     # or File > Open Card or Folder
-ctest --test-dir build-desktop --output-on-failure
+git submodule update --init os        # the device OS code (not its own submodules)
+cmake -S . -B build -G Ninja && cmake --build build
+./build/almanac-desktop /run/media/$USER/CARD     # or File > Open Card or Folder
+ctest --test-dir build --output-on-failure
 ```
 
 `--screenshot FILE --tab N` (with `QT_QPA_PLATFORM=offscreen`) saves the window (or the
 dialog on top) and quits, for checking it without a screen; `--sync CARD` syncs the open
 folder with CARD first.
 
+## The OS code
+
+The app builds the device's own C code for reading and writing its files, so the two
+never disagree. That code comes from the Almanac OS repository, included here as a git
+submodule in `os/` and pinned to one commit (the sources listed in
+`os/firmware/shared.cmake`). When the OS changes a file format or that code:
+
+```bash
+git -C os pull                 # or check out a chosen OS commit
+cmake --build build && ctest --test-dir build --output-on-failure
+git add os && git commit -m "Update the OS code to <commit>"
+```
+
+`-DALMANAC_OS_DIR=/path/to/os-checkout` builds against another checkout instead (for
+trying OS changes before they are committed).
+
 ## How it is put together
 
-- `core/desktop_hal.c` plus `tests/unit/fake_hal.c` (built with `PDA_HOST_REAL`) and
-  `sim/fs_posix.c` are the device's HAL on a PC: `/sd` is the card folder
+- `core/desktop_hal.c` plus the OS's `tests/unit/fake_hal.c` (built with `PDA_HOST_REAL`) and
+  the OS's `sim/fs_posix.c` are the device's HAL on a PC: `/sd` is the card folder
   (`fs_posix_set_sd_dir()`), `/flash` is the app's own data folder (it keeps the time
   zone there), the clock is the computer's, random numbers come from the system.
 - The device code holds one data set at a time in its app heap (8 MB here), so the tabs
@@ -79,4 +96,4 @@ folder with CARD first.
 
 Windows and macOS builds need CI or those computers (`sim/fs_posix.c` and the random
 number source need small ports for Windows). Qt is LGPLv3 and linked dynamically; see
-`docs/third-party.md` and `docs/licensing.md`.
+`os/docs/third-party.md` and `os/docs/licensing.md`.

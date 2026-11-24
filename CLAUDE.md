@@ -1,0 +1,70 @@
+# CLAUDE.md — Almanac Desktop
+
+The PC companion app for the **Almanac** handheld (a DIY PDA in the Palm IIIxe spirit;
+"Almanac" is a placeholder product name). Like JPilot: view and edit the device's date
+book, contacts, to-dos and memos, sync them with the device's card, back the card up,
+install apps and firmware. Qt 6 Widgets, C++17, one code base for Linux, Windows and
+macOS. **Not Electron** (user's choice); not Tauri (no Web Bluetooth in its webviews).
+
+The device OS lives in its **own repository** (user, 2026-11-24: keep the OS and the
+desktop app in separate repos). It is included here as the git submodule `os/`, pinned
+to a commit. Its `os/CLAUDE.md` is the project-wide plan (roadmap Phase 11 is this app)
+and holds the rules on file formats, licensing and trademarks that apply here too.
+
+---
+
+## Build and test
+
+```bash
+git submodule update --init os        # not recursive: the OS's own submodules aren't needed
+cmake -S . -B build -G Ninja && cmake --build build
+./build/almanac-desktop [card-or-folder]
+ctest --test-dir build --output-on-failure
+# Without a screen: the window, or the dialog on top, saved as a PNG
+QT_QPA_PLATFORM=offscreen ./build/almanac-desktop FOLDER --tab N [--sync CARD] --screenshot out.png
+```
+
+Needs Qt 6.2+ (qt6-base; qt6-connectivity for Bluetooth later). The project drive is
+nearly full: check free space before installing anything large.
+
+## Rules
+
+1. **File reading and writing goes through the device's own C code** (`os/firmware/apps/*/*_db.c`,
+   `os/firmware/os/vtext.c`, `json.c`, `recid.c`; listed in `os/firmware/shared.cmake`),
+   never a second parser in C++. The PC and the device must always agree on the files.
+2. **Never edit files under `os/` here.** Changes to shared code or file formats are made
+   in the OS repo (asking the user first for a file format change, per its CLAUDE.md),
+   committed there, then the submodule is moved forward here (`git -C os pull`, build,
+   test, `git add os`). For trying an OS change first: `-DALMANAC_OS_DIR=<checkout>`.
+3. **Nothing new on the card** without the user's approval: a new file or folder on the
+   card counts as a file-format change. The app's own state (sync base, settings) lives
+   in its data folder (`QStandardPaths::AppLocalDataLocation`).
+4. **Never lose data:** damaged files are shown read-only and never overwritten; a sync
+   conflict keeps both versions; anything that deletes or overwrites in bulk (restore,
+   firmware update) asks first and, where it can, keeps a copy.
+5. Qt is **LGPLv3**: link it dynamically; any new Qt module or library is recorded in
+   `os/docs/third-party.md` and `os/docs/licensing.md` (via the OS repo).
+6. Look at a screenshot (`--screenshot`) of any new window or dialog before calling it done.
+7. Small commits that build and pass `ctest`. End commit messages with the
+   Co-Authored-By line the session asks for.
+8. Style: the repo's `.clang-format` (4-space indent); C++ classes `CamelCase`, members
+   `name_`; user-facing text in plain, short sentences, wrapped in `tr()`.
+
+## Layout
+
+```
+src/        the app: main window, one tab per data set, card access, sync
+core/       desktop_hal.c: the device HAL on a PC (clock, random, app heap, logging)
+tests/      test_card (editing through the device code), test_sync (two-way sync)
+os/         the Almanac OS repo (submodule, pinned)
+```
+
+## Progress (Phase 11 in `os/CLAUDE.md`)
+
+- [x] View and edit a card or folder (2026-11-24; not yet: editing repeats, alarms).
+- [x] Two-way sync with the card, keeping both copies on a conflict (2026-11-24).
+- [ ] Backup and restore of the card's `PDA/` folder.
+- [ ] Install Lua apps (`.pda`) and firmware updates (UF2).
+- [ ] Sync over Bluetooth LE (PDA Link, `os/docs/link.md`).
+- [ ] Import / export for Google, Outlook, Thunderbird (standard files).
+- [ ] Windows and macOS builds (need CI or those computers; no remote yet).
