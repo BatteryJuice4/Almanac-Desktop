@@ -92,6 +92,7 @@ int Card::use(Data d, bool reload)
             return 0;
         }
     }
+    addr_db_close(); // Address keeps contacts.vcf open between card reads
     os_app_heap_release(0);
     current_ = None;
     int n = -1;
@@ -119,6 +120,7 @@ int Card::use(Data d, bool reload)
 
 void Card::useFolder(const QString &root)
 {
+    addr_db_close();
     os_app_heap_release(0);
     current_ = None;
     fs_posix_set_sd_dir((root.isEmpty() ? root_ : root).toUtf8().constData());
