@@ -47,7 +47,22 @@ both ways (`src/sync.cpp`):
 - The sync state (a checksum of each side's copy of every record) is kept in the app's
   own data folder, one file per PC copy: nothing extra is written to the card.
 
-Planned (CLAUDE.md, Phase 11): backup and restore, installing Lua apps and
+## Backup and restore
+
+- **File ▸ Back Up Card** copies the card's whole `PDA/` folder (data, books, sketches,
+  installed apps) into a dated folder, `Documents/Almanac Backups/2026-11-24 15.30.12/`
+  by default (**File ▸ Backup Folder** changes it), with a small `backup.json` beside the
+  copy. A backup is a plain folder: open it with File ▸ Open, or browse it. Backups are
+  never deleted by the app.
+- **File ▸ Restore from Backup** lists the backups, newest first, and replaces the card's
+  `PDA/` folder with the chosen one, after asking. The card is backed up first, and the
+  restore is refused if that fails. The copy goes to `PDA.restoring` on the card and is
+  swapped in only once it is complete, so a full card, a cancel or a pulled cable leaves
+  the card as it was. Files outside `PDA/` are not touched.
+- After a restore, the next sync with that card is a merge (nothing is deleted), since
+  the card is now older than the last sync.
+
+Planned (CLAUDE.md, Phase 11): installing Lua apps and
 firmware updates, Bluetooth sync (PDA Link), import and export for other programs.
 
 ## Building
@@ -64,7 +79,8 @@ ctest --test-dir build --output-on-failure
 
 `--screenshot FILE --tab N` (with `QT_QPA_PLATFORM=offscreen`) saves the window (or the
 dialog on top) and quits, for checking it without a screen; `--sync CARD` syncs the open
-folder with CARD first.
+folder with CARD first, `--backup CARD` backs CARD up, `--restore CARD` shows the restore
+window.
 
 ## The OS code
 

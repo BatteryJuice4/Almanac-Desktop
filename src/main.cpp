@@ -26,6 +26,11 @@ int main(int argc, char **argv)
     QCommandLineOption tab("tab", QApplication::tr("Show tab N (0-3) first."), "N");
     QCommandLineOption syncOpt("sync", QApplication::tr("Sync with the card CARD first."), "CARD");
     args.addOption(syncOpt);
+    QCommandLineOption backupOpt("backup", QApplication::tr("Back up the card CARD first."), "CARD");
+    QCommandLineOption restoreOpt("restore", QApplication::tr("Show the restore window for CARD."),
+                                  "CARD");
+    args.addOption(backupOpt);
+    args.addOption(restoreOpt);
     args.addOption(shot);
     args.addOption(tab);
     args.process(app);
@@ -48,6 +53,12 @@ int main(int argc, char **argv)
     }
     if (args.isSet(syncOpt)) {
         w.syncWithCard(args.value(syncOpt));
+    }
+    if (args.isSet(backupOpt)) {
+        w.backUpCard(args.value(backupOpt));
+    }
+    if (args.isSet(restoreOpt)) {
+        QTimer::singleShot(0, &w, [&] { w.restoreBackup(args.value(restoreOpt)); });
     }
     if (args.isSet(shot)) {
         QTimer::singleShot(300, &w, [&] {

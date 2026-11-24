@@ -16,6 +16,10 @@ class MainWindow : public QMainWindow
     bool openCard(const QString &folder, bool ask = true);
     // Syncs the open folder (the PC's copy) with a card; asks for the card if empty.
     void syncWithCard(const QString &card = {});
+    // Backs a card's PDA folder up; asks for the card if empty.
+    void backUpCard(const QString &card = {});
+    // Lists the backups and restores the chosen one onto a card (asked for if empty).
+    void restoreBackup(const QString &card = {});
 
   protected:
     void closeEvent(QCloseEvent *e) override;
@@ -25,6 +29,9 @@ class MainWindow : public QMainWindow
     void reload();
     void tabChanged(int index);
     bool leaveTab();
+    QString askCard(const QString &title, const QString &given);
+    QString backupFolder() const;
+    void afterCardChanged(const QString &cardRoot);
 
     QTabWidget *tabs_;
     int lastTab_ = -1;

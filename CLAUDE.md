@@ -63,7 +63,7 @@ os/         the Almanac OS repo (submodule, pinned)
 
 - [x] View and edit a card or folder (2026-11-24; not yet: editing repeats, alarms).
 - [x] Two-way sync with the card, keeping both copies on a conflict (2026-11-24).
-- [ ] Backup and restore of the card's `PDA/` folder.
+- [x] Backup and restore of the card's `PDA/` folder (2026-11-24, `src/backup.cpp`).
 - [ ] Install Lua apps (`.pda`) and firmware updates (UF2).
 - [ ] Sync over Bluetooth LE (PDA Link, `os/docs/link.md`).
 - [ ] Import / export for Google, Outlook, Thunderbird (standard files).

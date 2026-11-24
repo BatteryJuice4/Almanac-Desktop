@@ -3,7 +3,15 @@
 #include <QAction>
 #include <QApplication>
 #include <QCryptographicHash>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
+#include <QListWidget>
+#include <QLocale>
+#include <QProgressDialog>
+#include <QUrl>
+#include <QVBoxLayout>
 #include <QCloseEvent>
 #include <QFileDialog>
 #include <QKeySequence>
@@ -17,6 +25,7 @@
 #include <QTabWidget>
 #include <QToolBar>
 
+#include "backup.h"
 #include "calendartab.h"
 #include "card.h"
 #include "contactstab.h"
@@ -54,6 +63,20 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
                             "and the device's card"));
     syncAct_->setEnabled(false);
     connect(syncAct_, &QAction::triggered, this, [this] { syncWithCard(); });
+    auto *backupAct = new QAction(tr("&Back Up Card…"), this);
+    backupAct->setToolTip(tr("Copy the card's PDA folder into a dated backup on the PC"));
+    connect(backupAct, &QAction::triggered, this, [this] { backUpCard(); });
+    auto *restoreAct = new QAction(tr("R&estore from Backup…"), this);
+    connect(restoreAct, &QAction::triggered, this, [this] { restoreBackup(); });
+    auto *folderAct = new QAction(tr("Backup &Folder…"), this);
+    connect(folderAct, &QAction::triggered, this, [this] {
+        QString d = QFileDialog::getExistingDirectory(this, tr("Keep backups in which folder?"),
+                                                      backupFolder());
+        if (!d.isEmpty()) {
+            QSettings().setValue("backup/folder", d);
+            statusBar()->showMessage(tr("Backups go to %1.").arg(d));
+        }
+    });
     auto *quit = new QAction(tr("&Quit"), this);
     quit->setShortcut(QKeySequence::Quit);
     connect(quit, &QAction::triggered, this, &QWidget::close);
@@ -72,6 +95,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addAction(reloadAct);
     file->addSeparator();
     file->addAction(syncAct_);
+    file->addSeparator();
+    file->addAction(backupAct);
+    file->addAction(restoreAct);
+    file->addAction(folderAct);
     file->addSeparator();
     file->addAction(quit);
     menuBar()->addMenu(tr("&Help"))->addAction(about);
@@ -170,7 +197,12 @@ void MainWindow::syncWithCard(const QString &cardArg)
     QString base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
                    "/sync/" + key + ".tsv";
     Sync sync(c.root(), cardRoot, base);
-    bool merge = sync.firstSync();
+    // After a restore the card is older than the last sync: merge, never delete.
+    const QString mergeKey = "sync/merge-next/" + QString(QCryptographicHash::hash(
+                                 QDir(cardRoot).canonicalPath().toUtf8(), QCryptographicHash::Sha1)
+                                                               .toHex()
+                                                               .left(16));
+    bool merge = sync.firstSync() || s.value(mergeKey).toBool();
     if (!merge) {
         QStringList odd = sync.unfamiliarKinds();
         if (!odd.isEmpty()) {
@@ -197,6 +229,9 @@ void MainWindow::syncWithCard(const QString &cardArg)
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
     SyncResult r = sync.run(merge);
+    if (r.ok()) {
+        s.remove(mergeKey);
+    }
     QApplication::restoreOverrideCursor();
     static_cast<Tab *>(tabs_->currentWidget())->activate(true);
 
@@ -235,6 +270,210 @@ void MainWindow::syncWithCard(const QString &cardArg)
     if (!r.log.isEmpty()) {
         box->setDetailedText(r.log.join("\n"));
     }
+    box->open();
+}
+
+QString MainWindow::backupFolder() const
+{
+    return QSettings().value("backup/folder", Backup::defaultFolder()).toString();
+}
+
+// The card to work on: `given`, or one the user picks (starting at the last card used).
+// Empty if cancelled or it has no PDA folder (after saying so).
+QString MainWindow::askCard(const QString &title, const QString &given)
+{
+    QString card = given;
+    if (card.isEmpty()) {
+        card = QFileDialog::getExistingDirectory(this, title, QSettings().value("sync/card").toString());
+        if (card.isEmpty()) {
+            return {};
+        }
+    }
+    QString root = Card::findRoot(card);
+    if (root.isEmpty()) {
+        QMessageBox::warning(this, title,
+                             tr("%1 has no Almanac data (no PDA folder). Choose the device's "
+                                "card.")
+                                 .arg(card));
+        return {};
+    }
+    QSettings().setValue("sync/card", root);
+    return root;
+}
+
+static QString filesText(int n)
+{
+    return n == 1 ? QObject::tr("1 file") : QObject::tr("%1 files").arg(n);
+}
+
+// Runs a backup with a progress window. Empty path if it failed (the user was told).
+static BackupInfo backUpWithProgress(QWidget *parent, const QString &cardRoot, const QString &folder)
+{
+    QProgressDialog prog(QObject::tr("Backing up %1…").arg(cardRoot), QObject::tr("Cancel"), 0,
+                         1000, parent);
+    prog.setWindowModality(Qt::WindowModal);
+    prog.setMinimumDuration(500);
+    QString why;
+    BackupInfo b = Backup::create(cardRoot, folder, &why, [&](qint64 done, qint64 total) {
+        prog.setValue(total > 0 ? (int)(done * 1000 / total) : 1000);
+        QApplication::processEvents();
+        return !prog.wasCanceled();
+    });
+    prog.reset();
+    if (b.path.isEmpty()) {
+        QMessageBox::warning(parent, QObject::tr("Back Up"),
+                             QObject::tr("The card was not backed up.\n\n%1").arg(why));
+    }
+    return b;
+}
+
+void MainWindow::backUpCard(const QString &given)
+{
+    if (!leaveTab()) {
+        return;
+    }
+    QString root = askCard(tr("Back up which card? (the card, or the folder that holds its "
+                              "PDA folder)"),
+                           given);
+    if (root.isEmpty()) {
+        return;
+    }
+    BackupInfo b = backUpWithProgress(this, root, backupFolder());
+    if (b.path.isEmpty()) {
+        return;
+    }
+    statusBar()->showMessage(tr("Backed up to %1.").arg(b.path));
+    auto *box = new QMessageBox(QMessageBox::Information, tr("Back Up"),
+                                tr("The card is backed up: %1, %2.")
+                                    .arg(filesText(b.files), QLocale().formattedDataSize(b.bytes)),
+                                QMessageBox::Ok, this);
+    box->setInformativeText(b.path);
+    QPushButton *show = box->addButton(tr("Show Folder"), QMessageBox::ActionRole);
+    box->setEscapeButton(QMessageBox::Ok); /* else Esc, the close button and quitting are refused */
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    connect(box, &QMessageBox::buttonClicked, this, [show, b](QAbstractButton *btn) {
+        if (btn == show) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(b.path));
+        }
+    });
+    box->open();
+}
+
+// The open folder may be the card that was just replaced: show what is there now.
+void MainWindow::afterCardChanged(const QString &cardRoot)
+{
+    Card &c = Card::instance();
+    if (c.isOpen() && QDir(c.root()).canonicalPath() == QDir(cardRoot).canonicalPath()) {
+        c.useFolder({});
+    }
+    if (c.isOpen() && lastTab_ >= 0) {
+        static_cast<Tab *>(tabs_->currentWidget())->activate(true);
+    }
+}
+
+void MainWindow::restoreBackup(const QString &given)
+{
+    if (!leaveTab()) {
+        return;
+    }
+    // Choose the backup.
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Restore from Backup"));
+    auto *lay = new QVBoxLayout(&dlg);
+    auto *where = new QLabel(&dlg);
+    where->setWordWrap(true);
+    auto *list = new QListWidget(&dlg);
+    auto *buttons = new QDialogButtonBox(&dlg);
+    QPushButton *ok = buttons->addButton(tr("Restore…"), QDialogButtonBox::AcceptRole);
+    QPushButton *other = buttons->addButton(tr("Other Folder…"), QDialogButtonBox::ActionRole);
+    buttons->addButton(QDialogButtonBox::Cancel);
+    lay->addWidget(where);
+    lay->addWidget(list);
+    lay->addWidget(buttons);
+    dlg.resize(520, 360);
+    QString folder = backupFolder();
+    QList<BackupInfo> backups;
+    auto fill = [&] {
+        backups = Backup::list(folder);
+        list->clear();
+        for (const BackupInfo &b : backups) {
+            auto *item = new QListWidgetItem(
+                tr("%1  —  %2, %3")
+                    .arg(QLocale().toString(b.when, QLocale::ShortFormat), filesText(b.files),
+                         QLocale().formattedDataSize(b.bytes)),
+                list);
+            item->setToolTip(tr("From %1\n%2").arg(b.source, b.path));
+        }
+        where->setText(backups.isEmpty() ? tr("No backups in %1.").arg(folder)
+                                         : tr("Backups in %1, newest first:").arg(folder));
+        list->setCurrentRow(0);
+        ok->setEnabled(!backups.isEmpty());
+    };
+    fill();
+    connect(other, &QPushButton::clicked, &dlg, [&] {
+        QString d = QFileDialog::getExistingDirectory(&dlg, tr("Backups in which folder?"), folder);
+        if (!d.isEmpty()) {
+            folder = d;
+            fill();
+        }
+    });
+    connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted || list->currentRow() < 0) {
+        return;
+    }
+    BackupInfo b = backups.value(list->currentRow());
+
+    // Onto which card, after asking.
+    QString root = askCard(tr("Restore onto which card?"), given);
+    if (root.isEmpty()) {
+        return;
+    }
+    if (QMessageBox::warning(this, tr("Restore from Backup"),
+                             tr("Replace everything in the PDA folder of %1 with the backup "
+                                "from %2?\n\nThe card's data as it is now is backed up first.")
+                                 .arg(root, QLocale().toString(b.when, QLocale::ShortFormat)),
+                             QMessageBox::Yes | QMessageBox::Cancel,
+                             QMessageBox::Cancel) != QMessageBox::Yes) {
+        return;
+    }
+    BackupInfo before = backUpWithProgress(this, root, backupFolder());
+    if (before.path.isEmpty()) {
+        return; /* never replace data that could not be backed up */
+    }
+    Card::instance().useFolder({}); /* nothing loaded from the card while it changes */
+    QProgressDialog prog(tr("Restoring…"), tr("Cancel"), 0, 1000, this);
+    prog.setWindowModality(Qt::WindowModal);
+    prog.setMinimumDuration(500);
+    QString why;
+    bool done = Backup::restore(b.path, root, &why, [&](qint64 n, qint64 total) {
+        prog.setValue(total > 0 ? (int)(n * 1000 / total) : 1000);
+        QApplication::processEvents();
+        return !prog.wasCanceled();
+    });
+    prog.reset();
+    afterCardChanged(root);
+    if (!done) {
+        QMessageBox::warning(this, tr("Restore from Backup"),
+                             tr("The card was not changed.\n\n%1").arg(why));
+        return;
+    }
+    QSettings().setValue("sync/merge-next/" + QString(QCryptographicHash::hash(
+                             QDir(root).canonicalPath().toUtf8(), QCryptographicHash::Sha1)
+                                                           .toHex()
+                                                           .left(16)),
+                         true);
+    statusBar()->showMessage(tr("Restored %1 from %2.").arg(root, b.path));
+    auto *box = new QMessageBox(QMessageBox::Information, tr("Restore from Backup"),
+                                tr("The card now holds the backup from %1.")
+                                    .arg(QLocale().toString(b.when, QLocale::ShortFormat)),
+                                QMessageBox::Ok, this);
+    box->setInformativeText(tr("What was on the card before is in %1. The next sync with "
+                               "this card is a merge: it copies what is missing on each side "
+                               "and deletes nothing.")
+                                .arg(before.path));
+    box->setAttribute(Qt::WA_DeleteOnClose);
     box->open();
 }
 
