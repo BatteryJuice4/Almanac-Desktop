@@ -1,0 +1,154 @@
+#include "apps.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QObject>
+
+#include "backup.h"
+#include "card.h"
+
+extern "C" {
+#include "os/pkg.h"
+#include "pda.h"
+}
+
+int Apps::maxApps()
+{
+    return PKG_MAX;
+}
+
+int Apps::deviceApi()
+{
+    return PDA_API_VERSION;
+}
+
+static void fill(AppPackage *out, const pkg_info_t &info)
+{
+    out->id = QString::fromUtf8(info.id);
+    out->name = QString::fromUtf8(info.name);
+    out->version = QString::fromUtf8(info.version);
+    out->author = QString::fromUtf8(info.author);
+    out->api = info.api;
+}
+
+bool Apps::readPackage(const QString &folder, AppPackage *out, QString *why)
+{
+    QFileInfo fi(folder);
+    QString name = fi.fileName();
+    if (!fi.isDir() || !name.endsWith(".pda")) {
+        *why = QObject::tr("An app is a folder whose name ends in .pda (for example "
+                           "tiles.pda).");
+        return false;
+    }
+    QByteArray id = name.left(name.size() - 4).toUtf8();
+    if (!pkg_valid_id(id.constData())) {
+        *why = QObject::tr("\"%1\" is not a valid app name: up to %2 characters of a-z, 0-9, "
+                           "- and _.")
+                   .arg(name)
+                   .arg(PKG_ID_MAX);
+        return false;
+    }
+    // The device code reads it as /sd/<name>: point /sd at the folder holding it.
+    Card::instance().useFolder(fi.absolutePath());
+    pkg_info_t info;
+    bool ok = pkg_read_manifest(("/sd/" + name).toUtf8().constData(), id.constData(), &info);
+    Card::instance().useFolder({});
+    if (!ok) {
+        *why = QObject::tr("%1 has no main.lua, or its manifest.json is missing or not valid "
+                           "(it needs at least \"api\").")
+                   .arg(name);
+        return false;
+    }
+    fill(out, info);
+    out->path = fi.absoluteFilePath();
+    if (out->api > PDA_API_VERSION) {
+        *why = QObject::tr("%1 needs a newer Almanac system (app API %2; this version knows %3).")
+                   .arg(out->name)
+                   .arg(out->api)
+                   .arg(PDA_API_VERSION);
+        return false;
+    }
+    return true;
+}
+
+QList<AppPackage> Apps::installed(const QString &cardRoot)
+{
+    QList<AppPackage> out;
+    Card::instance().useFolder(cardRoot);
+    pkg_scan();
+    for (int i = 0; i < pkg_count(); i++) {
+        const pkg_t *p = pkg_get(i);
+        AppPackage a;
+        fill(&a, p->info);
+        a.path = cardRoot + "/PDA/apps/" + a.id + ".pda";
+        if (p->has_icon) {
+            QImage img(PKG_ICON, PKG_ICON, QImage::Format_Mono);
+            img.setColor(0, qRgb(255, 255, 255));
+            img.setColor(1, qRgb(0, 0, 0));
+            for (int y = 0; y < PKG_ICON; y++) {
+                memcpy(img.scanLine(y), p->icon + y * (PKG_ICON / 8), PKG_ICON / 8);
+            }
+            a.icon = img;
+        }
+        out << a;
+    }
+    Card::instance().useFolder({});
+    return out;
+}
+
+bool Apps::install(const AppPackage &pkg, const QString &cardRoot, QString *why)
+{
+    QString apps = cardRoot + "/PDA/apps";
+    QString dest = apps + "/" + pkg.id + ".pda";
+    bool replacing = QFileInfo(dest).isDir();
+    if (!replacing) {
+        int n = (int)QDir(apps).entryList({"*.pda"}, QDir::Dirs | QDir::NoDotAndDotDot).size();
+        if (n >= PKG_MAX) {
+            *why = QObject::tr("The card already has %1 apps, the most the device shows. Delete "
+                               "one first.")
+                       .arg(n);
+            return false;
+        }
+    }
+    if (QDir(pkg.path).canonicalPath() == QDir(dest).canonicalPath()) {
+        *why = QObject::tr("%1 is already installed on this card.").arg(pkg.name);
+        return false;
+    }
+    // Names the device does not list (they do not end in .pda).
+    QString incoming = dest + ".installing", old = dest + ".old";
+    QDir(incoming).removeRecursively();
+    QDir().mkpath(apps);
+    if (!Backup::copyFolder(pkg.path, incoming, why)) {
+        QDir(incoming).removeRecursively();
+        return false;
+    }
+    QDir(old).removeRecursively();
+    QDir d(apps);
+    if (replacing && !d.rename(pkg.id + ".pda", pkg.id + ".pda.old")) {
+        QDir(incoming).removeRecursively();
+        *why = QObject::tr("Could not replace the installed %1.").arg(pkg.name);
+        return false;
+    }
+    if (!d.rename(pkg.id + ".pda.installing", pkg.id + ".pda")) {
+        if (replacing) {
+            d.rename(pkg.id + ".pda.old", pkg.id + ".pda");
+        }
+        QDir(incoming).removeRecursively();
+        *why = QObject::tr("Could not install %1.").arg(pkg.name);
+        return false;
+    }
+    QDir(old).removeRecursively();
+    return true;
+}
+
+bool Apps::remove(const QString &id, const QString &cardRoot, QString *why)
+{
+    Card::instance().useFolder(cardRoot);
+    int rc = pkg_remove(id.toUtf8().constData());
+    Card::instance().useFolder({});
+    if (rc < 0) {
+        *why = QObject::tr("Could not delete %1 (error %2).").arg(id).arg(rc);
+        return false;
+    }
+    return true;
+}

@@ -20,6 +20,8 @@ class MainWindow : public QMainWindow
     void backUpCard(const QString &card = {});
     // Lists the backups and restores the chosen one onto a card (asked for if empty).
     void restoreBackup(const QString &card = {});
+    // The Apps on Card window for a card (asked for if empty); installs `app` first if set.
+    void manageApps(const QString &card = {}, const QString &app = {});
 
   protected:
     void closeEvent(QCloseEvent *e) override;

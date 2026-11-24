@@ -1,0 +1,41 @@
+// apps.h — Lua app packages on a card: list, install, delete.
+//
+// A package is a folder "<id>.pda" (os/firmware/os/pkg.h): main.lua, manifest.json, an
+// optional icon.pbm, more files. The device lists every valid package in the card's
+// PDA/apps/ folder. Packages are checked and listed with the device's own code (pkg.c),
+// so the desktop accepts exactly what the launcher will show.
+#pragma once
+
+#include <QImage>
+#include <QList>
+#include <QString>
+
+struct AppPackage {
+    QString id;     // from the folder name
+    QString name, version, author;
+    int api = 0;    // the app API version it needs
+    QString path;   // its folder
+    QImage icon;    // 32x32, or null (installed apps only)
+};
+
+namespace Apps
+{
+// The most apps the device lists, and the app API version of the OS this was built with.
+int maxApps();
+int deviceApi();
+
+// Checks a package folder (named <id>.pda). False, with a reason, if the device would not
+// list it.
+bool readPackage(const QString &folder, AppPackage *out, QString *why);
+
+// The apps the device lists on a card (cardRoot holds PDA/), in launcher order.
+QList<AppPackage> installed(const QString &cardRoot);
+
+// Copies a package onto the card, replacing an installed copy of the same app (its data
+// in PDA/appdata/<id>/ is kept). The copy is finished under another name and then swapped
+// in, so a failure leaves the card as it was.
+bool install(const AppPackage &pkg, const QString &cardRoot, QString *why);
+
+// Deletes an installed app and its data, as Delete App does on the device.
+bool remove(const QString &id, const QString &cardRoot, QString *why);
+} // namespace Apps

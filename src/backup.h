@@ -43,4 +43,10 @@ QList<BackupInfo> list(const QString &folder);
 // was cancelled; the card's folder is then unchanged.
 bool restore(const QString &backupPath, const QString &cardRoot, QString *why,
              const BackupProgress &progress = {});
+
+// Copies the folder `from` (files, empty folders, file times) to `to`, which must not
+// exist yet. False (with `why`) on an error or a cancel; a partial copy is left for the
+// caller to remove.
+bool copyFolder(const QString &from, const QString &to, QString *why,
+                const BackupProgress &progress = {});
 } // namespace Backup

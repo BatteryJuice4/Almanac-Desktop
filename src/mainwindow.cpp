@@ -23,10 +23,12 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QTimer>
 #include <QToolBar>
 
 #include "backup.h"
 #include "calendartab.h"
+#include "dialogs.h"
 #include "card.h"
 #include "contactstab.h"
 #include "memotab.h"
@@ -68,6 +70,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     connect(backupAct, &QAction::triggered, this, [this] { backUpCard(); });
     auto *restoreAct = new QAction(tr("R&estore from Backup…"), this);
     connect(restoreAct, &QAction::triggered, this, [this] { restoreBackup(); });
+    auto *appsAct = new QAction(tr("&Apps on Card…"), this);
+    appsAct->setToolTip(tr("Install or delete the card's Lua apps"));
+    connect(appsAct, &QAction::triggered, this, [this] { manageApps(); });
+    auto *fwAct = new QAction(tr("Update &Firmware…"), this);
+    fwAct->setToolTip(tr("Copy a new system (.uf2 file) onto the device"));
+    connect(fwAct, &QAction::triggered, this, [this] { runFirmwareUpdate(this); });
     auto *folderAct = new QAction(tr("Backup &Folder…"), this);
     connect(folderAct, &QAction::triggered, this, [this] {
         QString d = QFileDialog::getExistingDirectory(this, tr("Keep backups in which folder?"),
@@ -99,6 +107,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addAction(backupAct);
     file->addAction(restoreAct);
     file->addAction(folderAct);
+    file->addSeparator();
+    file->addAction(appsAct);
+    file->addAction(fwAct);
     file->addSeparator();
     file->addAction(quit);
     menuBar()->addMenu(tr("&Help"))->addAction(about);
@@ -475,6 +486,25 @@ void MainWindow::restoreBackup(const QString &given)
                                 .arg(before.path));
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->open();
+}
+
+void MainWindow::manageApps(const QString &given, const QString &app)
+{
+    if (!Card::instance().isOpen() || !leaveTab()) {
+        return;
+    }
+    QString root = askCard(tr("Which card's apps? (the card, or the folder that holds its PDA "
+                              "folder)"),
+                           given);
+    if (root.isEmpty()) {
+        return;
+    }
+    AppsDialog dlg(root, this);
+    if (!app.isEmpty()) {
+        QTimer::singleShot(0, &dlg, [&] { dlg.installFrom(app); });
+    }
+    dlg.exec();
+    afterCardChanged(root);
 }
 
 void MainWindow::chooseCard()

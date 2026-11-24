@@ -62,6 +62,21 @@ both ways (`src/sync.cpp`):
 - After a restore, the next sync with that card is a merge (nothing is deleted), since
   the card is now older than the last sync.
 
+## Apps and firmware
+
+- **File ▸ Apps on Card** lists the Lua apps on a card the way the device's launcher
+  will (same code, `os/firmware/os/pkg.c`), with their icons. **Install App…** takes an
+  app folder (`<id>.pda`), checks it as the device would (name, `main.lua`, a valid
+  `manifest.json`, an app API this system knows) and copies it into `PDA/apps/`. A newer
+  version replaces the installed one after asking; the app's saved data is kept. The
+  copy is finished as `<id>.pda.installing` (not listed by the device) and swapped in
+  only when complete. The device shows up to 24 apps. **Delete** removes an app and its
+  data, like Delete App on the device.
+- **File ▸ Update Firmware** takes a `.uf2` file and checks it: RP2350 Arm firmware (not
+  RP2040 or RISC-V), starting at the beginning of flash and ending below the top 1 MB,
+  where the device keeps its settings. It then waits for the device in update mode (the
+  **RP2350** drive) and copies the file to it. The card's data is not touched.
+
 Planned (CLAUDE.md, Phase 11): installing Lua apps and
 firmware updates, Bluetooth sync (PDA Link), import and export for other programs.
 
@@ -80,7 +95,8 @@ ctest --test-dir build --output-on-failure
 `--screenshot FILE --tab N` (with `QT_QPA_PLATFORM=offscreen`) saves the window (or the
 dialog on top) and quits, for checking it without a screen; `--sync CARD` syncs the open
 folder with CARD first, `--backup CARD` backs CARD up, `--restore CARD` shows the restore
-window.
+window, `--apps CARD [--install-app FOLDER]` the apps window, `--firmware FILE` the firmware
+update.
 
 ## The OS code
 

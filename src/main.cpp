@@ -5,6 +5,7 @@
 #include <QTabWidget>
 #include <QTimer>
 
+#include "dialogs.h"
 #include "mainwindow.h"
 
 int main(int argc, char **argv)
@@ -29,6 +30,14 @@ int main(int argc, char **argv)
     QCommandLineOption backupOpt("backup", QApplication::tr("Back up the card CARD first."), "CARD");
     QCommandLineOption restoreOpt("restore", QApplication::tr("Show the restore window for CARD."),
                                   "CARD");
+    QCommandLineOption appsOpt("apps", QApplication::tr("Show the apps on the card CARD."), "CARD");
+    QCommandLineOption installOpt("install-app", QApplication::tr("With --apps: install FOLDER."),
+                                  "FOLDER");
+    QCommandLineOption fwOpt("firmware", QApplication::tr("Start a firmware update with FILE."),
+                             "FILE");
+    args.addOption(appsOpt);
+    args.addOption(installOpt);
+    args.addOption(fwOpt);
     args.addOption(backupOpt);
     args.addOption(restoreOpt);
     args.addOption(shot);
@@ -56,6 +65,12 @@ int main(int argc, char **argv)
     }
     if (args.isSet(backupOpt)) {
         w.backUpCard(args.value(backupOpt));
+    }
+    if (args.isSet(appsOpt)) {
+        QTimer::singleShot(0, &w, [&] { w.manageApps(args.value(appsOpt), args.value(installOpt)); });
+    }
+    if (args.isSet(fwOpt)) {
+        QTimer::singleShot(0, &w, [&] { runFirmwareUpdate(&w, args.value(fwOpt)); });
     }
     if (args.isSet(restoreOpt)) {
         QTimer::singleShot(0, &w, [&] { w.restoreBackup(args.value(restoreOpt)); });

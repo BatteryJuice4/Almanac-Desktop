@@ -55,7 +55,7 @@ nearly full: check free space before installing anything large.
 ```
 src/        the app: main window, one tab per data set, card access, sync
 core/       desktop_hal.c: the device HAL on a PC (clock, random, app heap, logging)
-tests/      test_card (editing through the device code), test_sync (two-way sync)
+tests/      test_card (editing), test_sync, test_backup, test_apps (apps and UF2 checks)
 os/         the Almanac OS repo (submodule, pinned)
 ```
 
@@ -64,7 +64,8 @@ os/         the Almanac OS repo (submodule, pinned)
 - [x] View and edit a card or folder (2026-11-24; not yet: editing repeats, alarms).
 - [x] Two-way sync with the card, keeping both copies on a conflict (2026-11-24).
 - [x] Backup and restore of the card's `PDA/` folder (2026-11-24, `src/backup.cpp`).
-- [ ] Install Lua apps (`.pda`) and firmware updates (UF2).
+- [x] Install Lua apps (`.pda`) and firmware updates (UF2) (2026-11-24, `src/apps.cpp`,
+      `src/firmware.cpp`, `src/dialogs.cpp`; the UF2 copy is untested with a real device).
 - [ ] Sync over Bluetooth LE (PDA Link, `os/docs/link.md`).
 - [ ] Import / export for Google, Outlook, Thunderbird (standard files).
 - [ ] Windows and macOS builds (need CI or those computers; no remote yet).

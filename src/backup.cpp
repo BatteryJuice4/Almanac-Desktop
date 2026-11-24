@@ -175,6 +175,12 @@ QList<BackupInfo> Backup::list(const QString &folder)
     return out;
 }
 
+bool Backup::copyFolder(const QString &from, const QString &to, QString *why,
+                        const BackupProgress &progress)
+{
+    return copyTree(from, to, scan(from), why, progress);
+}
+
 bool Backup::restore(const QString &backupPath, const QString &cardRoot, QString *why,
                      const BackupProgress &progress)
 {
