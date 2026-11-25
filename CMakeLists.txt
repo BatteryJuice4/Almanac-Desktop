@@ -38,6 +38,7 @@ add_library(almanac_core STATIC
     ${PDA_SHARED_SOURCES}
     ${PDA_ROOT}/sim/fs_posix.c
     ${PDA_ROOT}/tests/unit/fake_hal.c
+    ${PDA_ROOT}/firmware/board/nfc_pico.c  # no NFC on a PC: the board's "no chip" HAL
     core/desktop_hal.c
 )
 target_include_directories(almanac_core PUBLIC
