@@ -74,4 +74,7 @@ os/         the Almanac OS repo (submodule, pinned)
       tested against the simulator over TCP, untested with real Bluetooth hardware).
 - [x] Import / export for Google, Outlook, Thunderbird (standard files) (2026-11-24,
       `src/transfer.cpp`, `tests/test_transfer.cpp`).
-- [ ] Windows and macOS builds (need CI or those computers; no remote yet).
+- [x] Windows and macOS builds (2026-12-01): GitHub Actions on every push
+      (github.com/BatteryJuice4/Almanac-Desktop, public; `os` fetched with the
+      `OS_REPO_TOKEN` secret), tests pass on all three; artifacts: Windows folder with Qt,
+      macOS `.dmg`, unsigned. Not yet run by a person on Windows or a Mac.

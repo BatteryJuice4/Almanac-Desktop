@@ -121,7 +121,6 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
   where the device keeps its settings. It then waits for the device in update mode (the
   **RP2350** drive) and copies the file to it. The card's data is not touched.
 
-Planned (CLAUDE.md, Phase 11): Windows and macOS builds.
 
 ## Building
 
@@ -174,6 +173,11 @@ trying OS changes before they are committed).
 - Limits are the device's: 2,000 memos of up to 16 KB, 1,000 to-dos; the contact and
   event limits are about four times the device's.
 
-Windows and macOS builds need CI or those computers (`sim/fs_posix.c` and the random
-number source need small ports for Windows). Qt is LGPLv3 and linked dynamically; see
+**Windows and macOS** are built and tested by GitHub Actions on every push
+(`.github/workflows/build.yml`; Windows with MSYS2's MinGW and Qt, macOS with Homebrew's
+Qt). Each run keeps the Windows app with its Qt libraries (a folder to unzip; run
+`almanac-desktop.exe`) and the macOS app as `Almanac Desktop.dmg`, both unsigned (Windows
+SmartScreen and macOS Gatekeeper warn on first start: on a Mac, right-click ▸ Open). The
+`os` submodule is the private Almanac repo, fetched with the `OS_REPO_TOKEN` secret (a
+read-only token for it). Qt is LGPLv3 and linked dynamically; see
 `os/docs/third-party.md` and `os/docs/licensing.md`.

@@ -71,6 +71,18 @@ target_compile_options(almanac-desktop PRIVATE -Wall -Wextra)
 target_compile_definitions(almanac-desktop PRIVATE
     ALMANAC_DESKTOP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(almanac-desktop PRIVATE almanac_core Qt6::Widgets Qt6::Network Qt6::Bluetooth)
+if(APPLE)
+    # A real .app (CI bundles Qt into it with macdeployqt), with the Bluetooth usage line
+    # macOS requires.
+    set_target_properties(almanac-desktop PROPERTIES
+        MACOSX_BUNDLE TRUE
+        OUTPUT_NAME "Almanac Desktop"
+        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist.in
+        MACOSX_BUNDLE_GUI_IDENTIFIER org.almanac.desktop
+        MACOSX_BUNDLE_BUNDLE_NAME "Almanac Desktop"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+endif()
 
 # ---- Tests -----------------------------------------------------------------------------
 enable_testing()

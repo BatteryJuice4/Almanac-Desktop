@@ -78,9 +78,15 @@ jobs:
         run: ctest --test-dir build --output-on-failure
         env:
           QT_QPA_PLATFORM: offscreen
+      - name: Bundle Qt into the app
+        if: always()
+        run: |
+          [ -d "build/Almanac Desktop.app" ] || exit 0
+          "$(brew --prefix qt)/bin/macdeployqt" "build/Almanac Desktop.app" -dmg
+          mkdir -p dist && mv "build/Almanac Desktop.dmg" dist/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: almanac-desktop-macos
-          path: build/almanac-desktop*
+          path: dist/
           if-no-files-found: ignore
