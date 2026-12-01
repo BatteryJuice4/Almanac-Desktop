@@ -1002,7 +1002,7 @@ QStringList exportTo(const QString &pcRoot, const QString &dir, const ExportOpti
                 cal += "BEGIN:VTODO\r\nUID:" + QByteArray(t->id) + "\r\nDTSTAMP:" + now + "\r\n";
                 if (t->changed > 0) {
                     cal += "LAST-MODIFIED:" +
-                           QDateTime::fromSecsSinceEpoch(t->changed, QTimeZone::UTC)
+                           QDateTime::fromSecsSinceEpoch(t->changed, QTimeZone::utc())
                                .toString("yyyyMMdd'T'HHmmss'Z'")
                                .toUtf8() +
                            "\r\n";
