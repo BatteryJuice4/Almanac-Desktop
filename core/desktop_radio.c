@@ -1,0 +1,77 @@
+/*
+ * desktop_radio.c — the HAL's NFC and infrared parts for Almanac Desktop: a PC has
+ * neither chip, so both report "none" (the shared beaming code, os/nfcbeam.c and
+ * os/irbeam.c, then stays idle). It replaces the board's NFC file, which became the real
+ * ST25R3916B driver (FreeRTOS, Pico SDK) and no longer builds on a PC.
+ */
+#include "hal.h"
+
+bool hal_nfc_present(void)
+{
+    return false;
+}
+
+int hal_nfc_poll(unsigned techs, hal_nfc_target_t *out)
+{
+    (void)techs;
+    (void)out;
+    return HAL_NFC_E_NOCHIP;
+}
+
+int hal_nfc_transceive(const uint8_t *tx, int tx_bits, uint8_t *rx, int rx_cap, unsigned flags,
+                       int timeout_ms)
+{
+    (void)tx;
+    (void)tx_bits;
+    (void)rx;
+    (void)rx_cap;
+    (void)flags;
+    (void)timeout_ms;
+    return HAL_NFC_E_NOCHIP;
+}
+
+bool hal_nfc_listen(const hal_nfc_target_t *as, hal_nfc_responder_t fn, void *ctx)
+{
+    (void)as;
+    (void)fn;
+    (void)ctx;
+    return false;
+}
+
+void hal_nfc_off(void)
+{
+}
+
+void hal_nfc_set_wake(bool on)
+{
+    (void)on;
+}
+
+bool hal_irda_present(void)
+{
+    return false;
+}
+
+void hal_irda_power(bool on)
+{
+    (void)on;
+}
+
+bool hal_irda_send(const uint8_t *data, int len)
+{
+    (void)data;
+    (void)len;
+    return false;
+}
+
+int hal_irda_read(uint8_t *out, int cap)
+{
+    (void)out;
+    (void)cap;
+    return 0;
+}
+
+uint8_t *hal_irda_buffer(void)
+{
+    return NULL;
+}

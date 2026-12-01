@@ -30,16 +30,16 @@ find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network Bluetooth)
 
 # ---- The device's code, built for the PC ----------------------------------------------
 # The shared sources plus a HAL for the PC: host folders for storage (sim/fs_posix.c),
-# the unit tests' stub HAL for the rest, and desktop_hal.c for the real clock, random
-# numbers, a larger app heap and logging.
+# the unit tests' stub HAL for the rest, desktop_hal.c for the real clock, random
+# numbers, a larger app heap and logging, and desktop_radio.c (no NFC or infrared).
 set_source_files_properties(${PDA_ROOT}/tests/unit/fake_hal.c PROPERTIES
     COMPILE_DEFINITIONS PDA_HOST_REAL=1)
 add_library(almanac_core STATIC
     ${PDA_SHARED_SOURCES}
     ${PDA_ROOT}/sim/fs_posix.c
     ${PDA_ROOT}/tests/unit/fake_hal.c
-    ${PDA_ROOT}/firmware/board/nfc_pico.c  # no NFC on a PC: the board's "no chip" HAL
     core/desktop_hal.c
+    core/desktop_radio.c  # no NFC or infrared on a PC
 )
 target_include_directories(almanac_core PUBLIC
     ${PDA_SHARED_INCLUDE_DIRS} ${PDA_ROOT}/sim ${CMAKE_CURRENT_SOURCE_DIR}/core)
