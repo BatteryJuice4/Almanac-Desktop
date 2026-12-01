@@ -1,0 +1,86 @@
+name: build
+
+# Linux, Windows and macOS: build Almanac Desktop and run its tests.
+# The os submodule is the private Almanac repo: OS_REPO_TOKEN (a token that can read it)
+# lets the checkout fetch it.
+
+on: [push, pull_request]
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          token: ${{ secrets.OS_REPO_TOKEN }}
+      - name: Install deps
+        run: >
+          sudo apt-get update && sudo apt-get install -y cmake ninja-build
+          qt6-base-dev qt6-connectivity-dev libgl-dev
+      - name: Build
+        run: cmake -S . -B build -G Ninja && cmake --build build
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          token: ${{ secrets.OS_REPO_TOKEN }}
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-connectivity
+      - name: Build
+        run: cmake -S . -B build -G Ninja && cmake --build build
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - name: Gather the app and its Qt libraries
+        if: always()
+        run: |
+          mkdir -p dist
+          cp build/almanac-desktop.exe dist/ || exit 0
+          windeployqt6 --no-translations dist/almanac-desktop.exe || true
+          ldd dist/almanac-desktop.exe | grep -i ucrt64 | awk '{print $3}' | xargs -r cp -t dist/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: almanac-desktop-windows
+          path: dist/
+          if-no-files-found: ignore
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          token: ${{ secrets.OS_REPO_TOKEN }}
+      - name: Install deps
+        run: brew install qt ninja
+      - name: Build
+        run: cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$(brew --prefix qt)" && cmake --build build
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: almanac-desktop-macos
+          path: build/almanac-desktop*
+          if-no-files-found: ignore

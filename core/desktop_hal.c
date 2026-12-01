@@ -4,6 +4,9 @@
  * random numbers for record IDs, a larger app heap for the record pools, and warnings
  * on stderr.
  */
+#ifdef _WIN32
+#define _CRT_RAND_S /* rand_s: the system's generator (before stdlib.h) */
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +35,12 @@ int64_t hal_rtc_get(void)
 
 uint32_t hal_random(void)
 {
+#ifdef _WIN32
+    unsigned int w;
+    if (rand_s(&w) == 0) {
+        return w;
+    }
+#endif
     static FILE *f;
     static int tried;
     uint32_t v;
@@ -43,7 +52,7 @@ uint32_t hal_random(void)
     if (f && fread(&v, sizeof(v), 1, f) == 1) {
         return v;
     }
-    /* Fallback (Windows builds will use the system's generator here). */
+    /* Fallback: no system generator. */
     return ((uint32_t)rand() << 16) ^ (uint32_t)rand() ^ ((uint32_t)rand() << 8);
 }
 

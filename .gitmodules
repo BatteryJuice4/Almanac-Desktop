@@ -1,3 +1,3 @@
 [submodule "os"]
 	path = os
-	url = /run/media/rayd/Laptop-Backup/Projects/Pico-PDA
+	url = https://github.com/BatteryJuice4/Almanac.git
