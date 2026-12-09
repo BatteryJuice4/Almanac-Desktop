@@ -16,7 +16,9 @@ and holds the rules on file formats, licensing and trademarks that apply here to
 ## Build and test
 
 ```bash
-git submodule update --init os        # not recursive: the OS's own submodules aren't needed
+git submodule update --init os        # the device OS code
+git -C os submodule update --init third_party/sht4x-driver third_party/bme280-driver third_party/scd4x-driver
+                                      # only these of its own submodules: the sensor drivers
 cmake -S . -B build -G Ninja && cmake --build build
 ./build/almanac-desktop [card-or-folder]
 ctest --test-dir build --output-on-failure

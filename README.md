@@ -128,7 +128,9 @@ Needs CMake 3.21+, a C/C++ compiler and Qt 6.2 or later (Qt Base, and Qt Connect
 for Bluetooth). On Arch Linux: `pacman -S qt6-base qt6-connectivity qt6-tools`.
 
 ```bash
-git submodule update --init os        # the device OS code (not its own submodules)
+git submodule update --init os        # the device OS code
+git -C os submodule update --init third_party/sht4x-driver third_party/bme280-driver third_party/scd4x-driver
+                                      # only these of its own submodules: the sensor drivers
 cmake -S . -B build -G Ninja && cmake --build build
 ./build/almanac-desktop /run/media/$USER/CARD     # or File > Open Card or Folder
 ctest --test-dir build --output-on-failure

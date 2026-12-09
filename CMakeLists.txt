@@ -24,6 +24,11 @@ if(NOT EXISTS ${PDA_ROOT}/firmware/shared.cmake)
                         "'git submodule update --init os' (or set ALMANAC_OS_DIR)")
 endif()
 include(${PDA_ROOT}/firmware/shared.cmake)
+if(NOT EXISTS ${PDA_ROOT}/third_party/sht4x-driver/src/sht4x.c)
+    message(FATAL_ERROR "The OS's sensor drivers are missing: run 'git -C os submodule update "
+                        "--init third_party/sht4x-driver third_party/bme280-driver "
+                        "third_party/scd4x-driver'")
+endif()
 
 # Qt is LGPLv3: link it dynamically (the default for distro and official Qt builds).
 find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network Bluetooth)

@@ -1,7 +1,8 @@
 /*
- * desktop_radio.c — the HAL's NFC and infrared parts for Almanac Desktop: a PC has
+ * desktop_radio.c — the HAL's NFC, infrared and network parts for Almanac Desktop: a PC has
  * neither chip, so both report "none" (the shared beaming code, os/nfcbeam.c and
- * os/irbeam.c, then stays idle). It replaces the board's NFC file, which became the real
+ * os/irbeam.c, then stays idle), and the device's own connections (Mail, Terminal, Weather,
+ * hal_net_*) are not used by the desktop app, so they answer "no network". It replaces the board's NFC file, which became the real
  * ST25R3916B driver (FreeRTOS, Pico SDK) and no longer builds on a PC.
  */
 #include "hal.h"
@@ -74,4 +75,41 @@ int hal_irda_read(uint8_t *out, int cap)
 uint8_t *hal_irda_buffer(void)
 {
     return NULL;
+}
+
+/* ---- Network connections: none (the desktop app syncs files; it doesn't fetch mail) ---- */
+
+int hal_net_open(const char *host, uint16_t port, unsigned flags)
+{
+    (void)host;
+    (void)port;
+    (void)flags;
+    return HAL_NET_E_NO_NET;
+}
+
+int hal_net_starttls(int h)
+{
+    (void)h;
+    return HAL_NET_E_NO_NET;
+}
+
+int hal_net_write(int h, const void *data, int len)
+{
+    (void)h;
+    (void)data;
+    (void)len;
+    return HAL_NET_E_NO_NET;
+}
+
+int hal_net_read(int h, void *buf, int cap)
+{
+    (void)h;
+    (void)buf;
+    (void)cap;
+    return HAL_NET_E_NO_NET;
+}
+
+void hal_net_close(int h)
+{
+    (void)h;
 }

@@ -14,6 +14,9 @@ jobs:
         with:
           submodules: true
           token: ${{ secrets.OS_REPO_TOKEN }}
+      - name: The OS's sensor drivers (public submodules its shared code builds)
+        shell: bash
+        run: git -C os submodule update --init third_party/sht4x-driver third_party/bme280-driver third_party/scd4x-driver
       - name: Install deps
         run: >
           sudo apt-get update && sudo apt-get install -y cmake ninja-build
@@ -35,6 +38,9 @@ jobs:
         with:
           submodules: true
           token: ${{ secrets.OS_REPO_TOKEN }}
+      - name: The OS's sensor drivers (public submodules its shared code builds)
+        shell: bash
+        run: git -C os submodule update --init third_party/sht4x-driver third_party/bme280-driver third_party/scd4x-driver
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -70,6 +76,9 @@ jobs:
         with:
           submodules: true
           token: ${{ secrets.OS_REPO_TOKEN }}
+      - name: The OS's sensor drivers (public submodules its shared code builds)
+        shell: bash
+        run: git -C os submodule update --init third_party/sht4x-driver third_party/bme280-driver third_party/scd4x-driver
       - name: Install deps
         run: brew install qt ninja
       - name: Build
