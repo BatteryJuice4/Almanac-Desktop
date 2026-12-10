@@ -113,3 +113,11 @@ void hal_net_close(int h)
 {
     (void)h;
 }
+
+int hal_net_cert(int h, uint8_t hash[32], bool *trusted)
+{
+    (void)h;
+    (void)hash;
+    *trusted = false;
+    return HAL_NET_E_CLOSED; /* no connections, so none has a certificate */
+}
