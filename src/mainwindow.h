@@ -25,7 +25,8 @@ class MainWindow : public QMainWindow
     // The Apps on Card window for a card (asked for if empty); installs `app` first if set.
     void manageApps(const QString &card = {}, const QString &app = {});
     // File > App Store…: installing on `card`, or the open card.
-    void openStore(const QString &card = {});
+    // tab: "apps", "installed" or "updates", optionally ":ID" to show that app's page.
+    void openStore(const QString &card = {}, const QString &tab = {});
     // Syncs the open folder with the Almanac used last over Bluetooth (`choose`, or none
     // yet: find one first).
     void syncOverBluetooth(bool choose);

@@ -47,6 +47,11 @@ int main(int argc, char **argv)
                              "FILE");
     QCommandLineOption storeOpt("store", QApplication::tr("Show the app store, installing on CARD."), "CARD");
     args.addOption(storeOpt);
+    QCommandLineOption storeTabOpt("store-tab",
+                                   QApplication::tr("With --store: open on a tab (apps, installed, updates) "
+                                                    "and, with an app id after a colon, its page."),
+                                   "TAB[:ID]");
+    args.addOption(storeTabOpt);
     QCommandLineOption waitOpt("wait", QApplication::tr("With --screenshot: wait MS first."), "MS");
     args.addOption(waitOpt);
     args.addOption(appsOpt);
@@ -97,7 +102,7 @@ int main(int argc, char **argv)
         QTimer::singleShot(0, &w, [&] { w.manageApps(args.value(appsOpt), args.value(installOpt)); });
     }
     if (args.isSet(storeOpt)) {
-        QTimer::singleShot(0, &w, [&] { w.openStore(args.value(storeOpt)); });
+        QTimer::singleShot(0, &w, [&] { w.openStore(args.value(storeOpt), args.value(storeTabOpt)); });
     }
     if (args.isSet(fwOpt)) {
         QTimer::singleShot(0, &w, [&] { runFirmwareUpdate(&w, args.value(fwOpt)); });

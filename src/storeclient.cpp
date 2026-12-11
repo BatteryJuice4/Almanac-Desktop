@@ -257,14 +257,63 @@ void StoreClient::fetchPage(int i)
     const store_app_t a = apps_[i].app;
     QString url = sources_[apps_[i].source].url + "apps/" + QString::fromUtf8(a.id) + ".json";
     get(url, kPageMax, [this, i, a](const QByteArray &body, const QString &error) {
+        StorePage page;
+        page.versions << newest(i);
         if (!error.isEmpty()) {
-            emit pageReady(i, {}, tr("Could not get its description (%1).").arg(error));
-        } else if (!sameSum(body, a.page_sha256)) {
-            emit pageReady(i, {}, tr("Its description is not the one its list names, so it isn't shown."));
-        } else {
-            emit pageReady(i, QJsonDocument::fromJson(body).object().value("description").toString(), {});
+            emit pageReady(i, page, tr("Could not get its page (%1).").arg(error));
+            return;
         }
+        if (!sameSum(body, a.page_sha256)) {
+            emit pageReady(i, page, tr("Its page is not the one its list names, so it isn't shown."));
+            return;
+        }
+        // read by the device's own code
+        static store_page_t p;
+        QByteArray text(int(kPageMax), '\0');
+        if (!store_page_parse(body.constData(), size_t(body.size()), &p, text.data(), size_t(text.size()))) {
+            emit pageReady(i, page, tr("Its page could not be read."));
+            return;
+        }
+        auto at = [&text](uint32_t off) { return QString::fromUtf8(text.constData() + off); };
+        page.description = at(p.description);
+        page.changes = at(p.changes);
+        if (p.nversions > 0) {
+            page.versions.clear();
+        } else {
+            page.versions[0].changes = page.changes;
+        }
+        for (int k = 0; k < p.nversions; k++) {
+            const store_ver_t &v = p.versions[k];
+            StoreVersion sv;
+            sv.version = QString::fromUtf8(v.version);
+            sv.date = QString::fromUtf8(v.date);
+            sv.changes = at(v.changes);
+            sv.size = v.size;
+            sv.sha256 = QByteArray(reinterpret_cast<const char *>(v.sha256), 32);
+            sv.tooNew = v.too_new;
+            if (sv.version == QString::fromUtf8(a.version)) { // the index signed this one itself
+                sv.size = a.size;
+                sv.sha256 = QByteArray(reinterpret_cast<const char *>(a.sha256), 32);
+            }
+            page.versions << sv;
+        }
+        emit pageReady(i, page, {});
     });
+}
+
+StoreVersion StoreClient::newest(int i) const
+{
+    StoreVersion v;
+    if (i < 0 || i >= apps_.size()) {
+        return v;
+    }
+    const store_app_t &a = apps_[i].app;
+    v.version = QString::fromUtf8(a.version);
+    v.date = QString::fromUtf8(a.updated);
+    v.size = a.size;
+    v.sha256 = QByteArray(reinterpret_cast<const char *>(a.sha256), 32);
+    v.tooNew = a.too_new;
+    return v;
 }
 
 void StoreClient::fetchIcon(int i)
@@ -282,20 +331,22 @@ void StoreClient::fetchIcon(int i)
     });
 }
 
-void StoreClient::install(int i, const QString &cardRoot)
+void StoreClient::install(int i, const QString &cardRoot, const StoreVersion &chosen)
 {
     if (i < 0 || i >= apps_.size()) {
         return;
     }
     const store_app_t a = apps_[i].app;
+    const StoreVersion v = chosen.version.isEmpty() ? newest(i) : chosen;
     const QString src = sources_[apps_[i].source].url;
-    QString url = src + "pkg/" + QString::fromUtf8(a.id) + "." + QString::fromUtf8(a.version) + ".pda";
-    get(url, qint64(a.size), [this, i, a, src, cardRoot](const QByteArray &body, const QString &error) {
+    QString url = src + "pkg/" + QString::fromUtf8(a.id) + "." + v.version + ".pda";
+    get(url, qint64(v.size), [this, i, a, v, src, cardRoot](const QByteArray &body, const QString &error) {
         if (!error.isEmpty()) {
             emit installed(i, false, tr("Could not download it (%1).").arg(error));
             return;
         }
-        if (body.size() != qint64(a.size) || !sameSum(body, a.sha256)) {
+        if (body.size() != qint64(v.size) || v.sha256.size() != 32 ||
+            !sameSum(body, reinterpret_cast<const uint8_t *>(v.sha256.constData()))) {
             emit installed(i, false, tr("The download is not the package its list names, so it "
                                         "was not installed."));
             return;

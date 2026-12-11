@@ -817,11 +817,26 @@ void MainWindow::manageApps(const QString &given, const QString &app)
     afterCardChanged(root);
 }
 
-void MainWindow::openStore(const QString &given)
+void MainWindow::openStore(const QString &given, const QString &tab)
 {
     QString root = Card::findRoot(given.isEmpty() && Card::instance().isOpen() ? Card::instance().root() : given);
     StoreWindow w(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation), root, this);
     w.start(true);
+    QString t = tab.section(':', 0, 0), id = tab.section(':', 1);
+    if (!t.isEmpty() || !id.isEmpty()) {
+        connect(w.client(), &StoreClient::refreshed, &w, [&w, t, id]() {
+            w.setTab(t == "installed" ? StoreWindow::TabInstalled
+                     : t == "updates" ? StoreWindow::TabUpdates
+                                      : StoreWindow::TabApps);
+            const QList<StoreEntry> &apps = w.client()->apps();
+            for (int i = 0; i < apps.size() && !id.isEmpty(); i++) {
+                if (QString::fromUtf8(apps[i].app.id) == id) {
+                    w.openEntry(i);
+                    break;
+                }
+            }
+        }, Qt::SingleShotConnection);
+    }
     w.exec();
     if (!w.card().isEmpty()) {
         afterCardChanged(w.card());

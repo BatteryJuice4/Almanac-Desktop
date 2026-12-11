@@ -7,7 +7,9 @@
 // trusted, and its key is pinned from then on. Each source's index is checked when it
 // arrives and again when read back from the cache; a list its key didn't sign is refused
 // and the last good one kept. An app's page, icon and package must match the SHA-256 in
-// the signed index. Updates come only from the source an app was installed from.
+// the signed index. Updates come only from the source an app was installed from. A page
+// lists every version (os/store_idx.h's store_page_parse); an earlier one's package is
+// checked against the page's sum, trusted because the page's own sum is in the index.
 //
 // Kept in the app's data folder: store.json (the sources) and store-cache/ (each source's
 // last good index and signature). Where each app came from is on the card
@@ -39,12 +41,30 @@ struct StoreEntry {
     int source = 0; // index in sources()
 };
 
+// A version an app's page offers.
+struct StoreVersion {
+    QString version, date;
+    QString changes; // what's new in it (Markdown)
+    quint32 size = 0;
+    QByteArray sha256; // 32 bytes
+    bool tooNew = false;
+};
+
+// An app's page: its description, what's new, and its versions (the newest first; only
+// the index's version when the page lists none).
+struct StorePage {
+    QString description, changes;
+    QList<StoreVersion> versions;
+};
+
+Q_DECLARE_METATYPE(StorePage)
+
 class StoreClient : public QObject
 {
     Q_OBJECT
   public:
     static constexpr int kAppsMax = 400;
-    static constexpr qint64 kIndexMax = 256 * 1024, kPageMax = 16 * 1024, kIconMax = 4096;
+    static constexpr qint64 kIndexMax = 256 * 1024, kPageMax = 64 * 1024, kIconMax = 4096;
 
     explicit StoreClient(const QString &dataDir, QObject *parent = nullptr);
 
@@ -78,17 +98,20 @@ class StoreClient : public QObject
     void fetchKey(const QString &url);
     // Gets every source's index and signature: refreshed (the errors, one a source).
     void refresh();
-    // An app's description (its page, checked): pageReady.
+    // An app's page (checked against the index): pageReady.
     void fetchPage(int i);
+    // The index's own version of entry i (its newest).
+    StoreVersion newest(int i) const;
     // An app's icon (checked): iconReady.
     void fetchIcon(int i);
-    // Downloads and checks a package, then installs it on the card: installed.
-    void install(int i, const QString &cardRoot);
+    // Downloads and checks a package (version `v` of entry i; the newest when v has no
+    // version), then installs it on the card and records its source: installed.
+    void install(int i, const QString &cardRoot, const StoreVersion &v = {});
 
   signals:
     void keyFetched(const QString &url, const QByteArray &key, const QString &error);
     void refreshed(const QStringList &errors);
-    void pageReady(int i, const QString &description, const QString &error);
+    void pageReady(int i, const StorePage &page, const QString &error);
     void iconReady(int i, const QImage &icon);
     void installed(int i, bool ok, const QString &why);
 

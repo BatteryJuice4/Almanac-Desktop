@@ -1,7 +1,8 @@
 // test_store.cpp — the store client (src/storeclient.h) against the OS repo's test source
-// (os/tests/ui/store/v1 and v2: signed with a test key by os/tools/mkstoretest.sh), served
-// by a small local web server: adding a source by its key, the signed lists, pages, icons,
-// installing on a card with the device's code, updates, a list its key didn't sign.
+// (os/tests/ui/store/v1, v2 and other: signed with test keys by os/tools/mkstoretest.sh),
+// served by a small local web server: adding a source by its key, the signed lists, pages
+// with their versions and what's new, icons, installing on a card with the device's code,
+// updates, an earlier version, a second source, a list its key didn't sign.
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -11,13 +12,14 @@
 #include "apps.h"
 #include "storeclient.h"
 
-// Serves files from `root` at http://127.0.0.1:PORT/store/..., or `override` for a path.
+// Serves files from `root` at http://127.0.0.1:PORT/store/..., `other` at /other/..., or
+// `override` for a path.
 class WebServer : public QObject
 {
     Q_OBJECT
   public:
     QTcpServer server;
-    QString root;
+    QString root, other;
     QMap<QString, QByteArray> override;
     QStringList asked;
 
@@ -35,8 +37,9 @@ class WebServer : public QObject
                 if (override.contains(path)) {
                     body = override[path];
                 } else {
-                    QFile f(root + path.mid(QString("/store").size()));
-                    if (path.startsWith("/store/") && !path.contains("..") && f.open(QIODevice::ReadOnly)) {
+                    bool o = path.startsWith("/other/");
+                    QFile f(o ? other + path.mid(6) : root + path.mid(QString("/store").size()));
+                    if ((o || path.startsWith("/store/")) && !path.contains("..") && f.open(QIODevice::ReadOnly)) {
                         body = f.readAll();
                     } else {
                         status = 404;
@@ -115,7 +118,10 @@ class TestStore : public QObject
         QSignalSpy page(&c, &StoreClient::pageReady);
         c.fetchPage(tiles);
         QVERIFY(page.wait(5000));
-        QVERIFY(page[0][1].toString().contains("fifteen puzzle"));
+        StorePage p1 = page[0][1].value<StorePage>();
+        QVERIFY2(page[0][2].toString().isEmpty(), qPrintable(page[0][2].toString()));
+        QVERIFY(p1.description.contains("fifteen puzzle"));
+        QCOMPARE(p1.versions.size(), 1);
         QSignalSpy icon(&c, &StoreClient::iconReady);
         c.fetchIcon(tiles);
         QVERIFY(icon.wait(5000));
@@ -152,9 +158,35 @@ class TestStore : public QObject
         QCOMPARE(QString(c.apps()[tiles].app.version), QString("1.1"));
         QVERIFY(c.isUpdate(tiles, "1.0", Apps::origin(card, "tiles")));
         QVERIFY(!c.isUpdate(tiles, "1.0", "https://elsewhere.test/"));
+
+        // its page lists 1.1 and 1.0, with what's new in each
+        c.fetchPage(tiles);
+        QVERIFY(page.wait(5000));
+        StorePage p2 = page[1][1].value<StorePage>();
+        QCOMPARE(p2.versions.size(), 2);
+        QCOMPARE(p2.versions[0].version, QString("1.1"));
+        QCOMPARE(p2.versions[1].version, QString("1.0"));
+        QVERIFY(p2.changes.contains("Shuffle"));
+        QVERIFY(p2.versions[0].changes.contains("Shuffle"));
+        QCOMPARE(p2.versions[1].changes, QString("The first version."));
+        QCOMPARE(p2.versions[1].date, QString("2026-12-10"));
         c.install(tiles, card);
         QVERIFY(inst.wait(5000));
         QVERIFY2(inst[1][1].toBool(), qPrintable(inst[1][2].toString()));
+        QCOMPARE(Apps::installed(card)[0].version, QString("1.1"));
+
+        // back to 1.0, its package checked against the page's sum
+        c.install(tiles, card, p2.versions[1]);
+        QVERIFY(inst.wait(5000));
+        QVERIFY2(inst[2][1].toBool(), qPrintable(inst[2][2].toString()));
+        QCOMPARE(Apps::installed(card)[0].version, QString("1.0"));
+        StoreVersion bad = p2.versions[1];
+        bad.sha256[0] = char(bad.sha256[0] ^ 1);
+        c.install(tiles, card, bad);
+        QVERIFY(inst.wait(5000));
+        QVERIFY(!inst[3][1].toBool());
+        c.install(tiles, card);
+        QVERIFY(inst.wait(5000));
         QCOMPARE(Apps::installed(card)[0].version, QString("1.1"));
 
         // a package that isn't the one the list names is refused
@@ -167,8 +199,43 @@ class TestStore : public QObject
         }
         c.install(units, card);
         QVERIFY(inst.wait(5000));
-        QVERIFY(!inst[2][1].toBool());
+        QVERIFY(!inst[5][1].toBool());
         QCOMPARE(Apps::installed(card).size(), 1);
+
+        // a second source with Tiles 1.2: the app is in both; installing from it moves its
+        // origin there, and the first source no longer offers it as an update
+        web.other = os_ + "/tests/ui/store/other";
+        QString otherUrl = QString("http://127.0.0.1:%1/other/").arg(web.server.serverPort());
+        c.fetchKey(otherUrl);
+        QVERIFY(key.wait(5000));
+        c.addSource("More Apps", otherUrl, key[1][1].toByteArray());
+        c.refresh();
+        QVERIFY(ref.wait(5000));
+        QCOMPARE(ref[2][0].toStringList(), QStringList());
+        int there = -1, copies = 0;
+        for (int i = 0; i < c.apps().size(); i++) {
+            if (QString(c.apps()[i].app.id) == "tiles") {
+                copies++;
+                if (c.apps()[i].source == 1) {
+                    there = i;
+                }
+            }
+        }
+        QCOMPARE(copies, 2);
+        QCOMPARE(QString(c.apps()[there].app.version), QString("1.2"));
+        QVERIFY(!c.isUpdate(there, "1.1", Apps::origin(card, "tiles")));
+        c.install(there, card);
+        QVERIFY(inst.wait(5000));
+        QVERIFY2(inst[6][1].toBool(), qPrintable(inst[6][2].toString()));
+        QCOMPARE(Apps::installed(card)[0].version, QString("1.2"));
+        QCOMPARE(Apps::origin(card, "tiles"), otherUrl);
+        c.removeSource(otherUrl);
+        Apps::setOrigin(card, "tiles", web.url());
+        for (int i = 0; i < c.apps().size(); i++) {
+            if (QString(c.apps()[i].app.id) == "tiles") {
+                tiles = i;
+            }
+        }
 
         // v1's list with v2's signature: refused, the last good list kept
         QFile v1(os_ + "/tests/ui/store/v1/index.json");
@@ -176,8 +243,8 @@ class TestStore : public QObject
         web.override["/store/index.json"] = v1.readAll();
         c.refresh();
         QVERIFY(ref.wait(5000));
-        QCOMPARE(ref[2][0].toStringList().size(), 1);
-        QVERIFY(ref[2][0].toStringList()[0].contains("not signed by its key"));
+        QCOMPARE(ref[3][0].toStringList().size(), 1);
+        QVERIFY(ref[3][0].toStringList()[0].contains("not signed by its key"));
         QCOMPARE(QString(c.apps()[tiles].app.version), QString("1.1"));
 
         // a source whose key is another's: its cached list is never shown

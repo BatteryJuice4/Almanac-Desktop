@@ -125,9 +125,15 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
   fingerprint and asks before trusting it; each list must be signed by its key (checked
   again when read back from the cache; a list it didn't sign is refused and the last
   good one kept); an app's description, icon and package must match the SHA-256 in the
-  list. Search, **Updates only**, an app's page (its description as Markdown, no HTML),
-  **Install** / **Update** / **Replace** on the chosen card (**Card…**), and **Remove
-  from Card**. The sources are kept in this app's data folder (`store.json`,
+  list. Three tabs like the device's Store: **Apps** (one row an app, with search),
+  **Installed** (the card's apps and the source each came from) and **Updates (N)** (an
+  **Update** button on each row, and **Update All**). An app's page: **Install** /
+  **Update** / **Install Older** / **Replace** on the chosen card (**Card…**) and
+  **Remove**; the **Version** to install (every version the source's page lists, each
+  checked against the page's SHA-256) and the **Source** (when two or more have the app);
+  size, release date, permissions, where the installed copy came from, **Show what's new**
+  (a click opens and closes it) and the description (Markdown, no HTML). `--store CARD
+  --store-tab updates` (or `apps:ID`) opens it on a tab or an app's page. The sources are kept in this app's data folder (`store.json`,
   `store-cache/`). Where each app came from is kept on the card, in
   `PDA/apps/.origins.json`, through the device's own `os/store.c`: the device's Store
   reads the same file, so updates are offered on either side only from the source an app
