@@ -39,7 +39,15 @@ bool install(const AppPackage &pkg, const QString &cardRoot, QString *why);
 // (os/pkgzip.c: checked, unpacked, swapped in for an installed copy; its data is kept).
 // `id` empty: from the file's name (tally.pda, tally.1.2.pda). The file is copied to the
 // card's PDA/.cache/store/ first (where the device's Store downloads), then removed.
+// The app's source is forgotten (a store install records it after).
 bool installFile(const QString &file, const QString &cardRoot, QString id, QString *why);
+
+// Which app store source an installed app came from, in the card's
+// PDA/apps/.origins.json (the device's own os/store.c: its Store reads and writes the same
+// file, so it offers an update only from that source). Empty: not known.
+QString origin(const QString &cardRoot, const QString &id);
+// Records it; an empty url forgets it.
+void setOrigin(const QString &cardRoot, const QString &id, const QString &url);
 
 // Deletes an installed app and its data, as Delete App does on the device.
 bool remove(const QString &id, const QString &cardRoot, QString *why);

@@ -9,8 +9,9 @@
 // and the last good one kept. An app's page, icon and package must match the SHA-256 in
 // the signed index. Updates come only from the source an app was installed from.
 //
-// Kept in the app's data folder (never on the card): store.json (sources, and where each
-// app came from) and store-cache/ (each source's last good index and signature).
+// Kept in the app's data folder: store.json (the sources) and store-cache/ (each source's
+// last good index and signature). Where each app came from is on the card
+// (Apps::origin), shared with the device's Store.
 #pragma once
 
 #include <QByteArray>
@@ -58,12 +59,6 @@ class StoreClient : public QObject
     // Adds or replaces (by URL) a source; saves.
     void addSource(const QString &name, const QString &url, const QByteArray &key);
     void removeSource(const QString &url);
-    QString origin(const QString &id) const
-    {
-        return origins_.value(id);
-    }
-    // After an app is deleted from the card: it came from nowhere now.
-    void forgetOrigin(const QString &id);
 
     // Every source's apps from the cached indexes (each checked again).
     void loadCached();
@@ -72,8 +67,8 @@ class StoreClient : public QObject
         return apps_;
     }
     // Whether entry i is an update for an installed version: newer, runnable, and from
-    // the source the app came from.
-    bool isUpdate(int i, const QString &installedVersion) const;
+    // the source the app came from (`from`: Apps::origin).
+    bool isUpdate(int i, const QString &installedVersion, const QString &from) const;
     bool busy() const
     {
         return pending_ > 0;
@@ -107,7 +102,6 @@ class StoreClient : public QObject
     QString dataDir_;
     QNetworkAccessManager *nam_;
     QList<StoreSource> sources_;
-    QMap<QString, QString> origins_; // app id -> source URL
     QList<StoreEntry> apps_;
     QStringList errors_;
     int pending_ = 0;

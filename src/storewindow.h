@@ -45,6 +45,7 @@ class StoreWindow : public QDialog
     StoreClient *client_;
     QString card_;
     QHash<QString, QString> installed_; // id -> version on the card
+    QHash<QString, QString> from_;      // id -> the source it came from (the card's record)
     QHash<QString, QImage> icons_;      // icon sha256 hex -> icon
     QHash<int, QString> desc_;          // app entry -> its description, once fetched
     QLineEdit *search_;

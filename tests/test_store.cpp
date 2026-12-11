@@ -130,10 +130,14 @@ class TestStore : public QObject
         QVERIFY(m.open(QIODevice::ReadOnly));
         QVERIFY(m.readAll().contains("\"version\": \"1.0\""));
         QVERIFY(!QFile::exists(card + "/PDA/.cache/store/download.pda"));
-        QCOMPARE(c.origin("tiles"), web.url());
+        // where it came from: on the card, where the device's Store reads it
+        QCOMPARE(Apps::origin(card, "tiles"), web.url());
+        QFile og(card + "/PDA/apps/.origins.json");
+        QVERIFY(og.open(QIODevice::ReadOnly));
+        QVERIFY(og.readAll().contains(("\"tiles\": \"" + web.url() + "\"").toUtf8()));
         QList<AppPackage> on = Apps::installed(card);
         QCOMPARE(on.size(), 1);
-        QVERIFY(!c.isUpdate(tiles, on[0].version));
+        QVERIFY(!c.isUpdate(tiles, on[0].version, Apps::origin(card, "tiles")));
 
         // Tiles 1.1: an update from the same source
         web.root = os_ + "/tests/ui/store/v2";
@@ -146,7 +150,8 @@ class TestStore : public QObject
             }
         }
         QCOMPARE(QString(c.apps()[tiles].app.version), QString("1.1"));
-        QVERIFY(c.isUpdate(tiles, "1.0"));
+        QVERIFY(c.isUpdate(tiles, "1.0", Apps::origin(card, "tiles")));
+        QVERIFY(!c.isUpdate(tiles, "1.0", "https://elsewhere.test/"));
         c.install(tiles, card);
         QVERIFY(inst.wait(5000));
         QVERIFY2(inst[1][1].toBool(), qPrintable(inst[1][2].toString()));
@@ -179,11 +184,19 @@ class TestStore : public QObject
         StoreClient again(data);
         QCOMPARE(again.sources().size(), 1);
         QCOMPARE(again.apps().size(), 3);
-        QCOMPARE(again.origin("tiles"), web.url());
+        QCOMPARE(Apps::origin(card, "tiles"), web.url());
         again.addSource("Test Apps", web.url(), QByteArray(32, 'x'));
         QCOMPARE(again.apps().size(), 0);
         again.removeSource(web.url());
         QCOMPARE(StoreClient(data).sources().size(), 0);
+
+        // a package from a file came from nowhere; deleting forgets too
+        QString why;
+        QVERIFY2(Apps::installFile(os_ + "/tests/ui/store/v2/pkg/tiles.1.1.pda", card, {}, &why), qPrintable(why));
+        QCOMPARE(Apps::origin(card, "tiles"), QString());
+        Apps::setOrigin(card, "tiles", web.url());
+        QVERIFY(Apps::remove("tiles", card, &why));
+        QCOMPARE(Apps::origin(card, "tiles"), QString());
     }
 
     void dropped()

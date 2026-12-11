@@ -44,10 +44,6 @@ StoreClient::StoreClient(const QString &dataDir, QObject *parent)
                 sources_ << StoreSource{s.value("name").toString(), s.value("url").toString(), key};
             }
         }
-        QJsonObject og = o.value("origins").toObject();
-        for (auto it = og.begin(); it != og.end(); ++it) {
-            origins_[it.key()] = it.value().toString();
-        }
     }
     loadCached();
 }
@@ -77,14 +73,10 @@ void StoreClient::save() const
     for (const StoreSource &s : sources_) {
         src.append(QJsonObject{{"name", s.name}, {"url", s.url}, {"key", QString::fromLatin1(s.key.toHex())}});
     }
-    QJsonObject og;
-    for (auto it = origins_.begin(); it != origins_.end(); ++it) {
-        og[it.key()] = it.value();
-    }
     QDir().mkpath(dataDir_);
     QSaveFile f(dataDir_ + "/store.json");
     if (f.open(QIODevice::WriteOnly)) {
-        f.write(QJsonDocument(QJsonObject{{"sources", src}, {"origins", og}}).toJson());
+        f.write(QJsonDocument(QJsonObject{{"sources", src}}).toJson());
         f.commit();
     }
 }
@@ -114,13 +106,6 @@ void StoreClient::removeSource(const QString &url)
             loadCached();
             return;
         }
-    }
-}
-
-void StoreClient::forgetOrigin(const QString &id)
-{
-    if (origins_.remove(id)) {
-        save();
     }
 }
 
@@ -159,13 +144,13 @@ void StoreClient::loadCached()
     });
 }
 
-bool StoreClient::isUpdate(int i, const QString &installedVersion) const
+bool StoreClient::isUpdate(int i, const QString &installedVersion, const QString &from) const
 {
     if (i < 0 || i >= apps_.size() || installedVersion.isEmpty()) {
         return false;
     }
     const StoreEntry &e = apps_[i];
-    return !e.app.too_new && origin(QString::fromUtf8(e.app.id)) == sources_[e.source].url &&
+    return !e.app.too_new && from == sources_[e.source].url &&
            store_version_cmp(e.app.version, installedVersion.toUtf8().constData()) > 0;
 }
 
@@ -328,8 +313,7 @@ void StoreClient::install(int i, const QString &cardRoot)
             emit installed(i, false, why);
             return;
         }
-        origins_[QString::fromUtf8(a.id)] = src;
-        save();
+        Apps::setOrigin(cardRoot, QString::fromUtf8(a.id), src);
         emit installed(i, true, {});
     });
 }

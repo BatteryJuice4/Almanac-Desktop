@@ -172,9 +172,11 @@ void StoreWindow::start(bool refresh)
 void StoreWindow::readCard()
 {
     installed_.clear();
+    from_.clear();
     if (!card_.isEmpty()) {
         for (const AppPackage &a : Apps::installed(card_)) {
             installed_[a.id] = a.version;
+            from_[a.id] = Apps::origin(card_, a.id);
         }
     }
     cardLabel_->setText(card_.isEmpty() ? tr("No card chosen.") : tr("Card: %1").arg(card_));
@@ -215,7 +217,7 @@ void StoreWindow::fill()
         const store_app_t &a = apps[i].app;
         QString id = QString::fromUtf8(a.id), name = QString::fromUtf8(a.name);
         QString have = installed_.value(id);
-        bool update = client_->isUpdate(i, have);
+        bool update = client_->isUpdate(i, have, from_.value(id));
         if (updatesOnly_->isChecked() && !update) {
             continue;
         }
@@ -273,7 +275,7 @@ void StoreWindow::showApp(int i)
     }
     const store_app_t &a = apps[i].app;
     QString id = QString::fromUtf8(a.id), have = installed_.value(id);
-    bool update = client_->isUpdate(i, have);
+    bool update = client_->isUpdate(i, have, from_.value(id));
     QString text = "## " + md(QString::fromUtf8(a.name)) + "\n\n";
     if (a.summary[0]) {
         text += "**" + md(QString::fromUtf8(a.summary)) + "**\n\n";
@@ -317,7 +319,7 @@ void StoreWindow::showApp(int i)
     }
     page_->document()->setMarkdown(text, QTextDocument::MarkdownFeatures(
                                              QTextDocument::MarkdownDialectGitHub | QTextDocument::MarkdownNoHTML));
-    bool other = !have.isEmpty() && client_->origin(id) != client_->sources()[apps[i].source].url;
+    bool other = !have.isEmpty() && from_.value(id) != client_->sources()[apps[i].source].url;
     install_->setText(update ? tr("&Update") : have.isEmpty() ? tr("&Install") : tr("Re&place"));
     install_->setEnabled(!a.too_new && !card_.isEmpty() && !client_->busy() &&
                          (have.isEmpty() || update || other));
@@ -340,9 +342,9 @@ void StoreWindow::installSelected()
                 .arg(QString::fromUtf8(e.app.name), QString::fromUtf8(e.app.version), src, sizeText(e.app.size), card_);
     } else {
         q = tr("%1 %2 with %3 from %4 (%5)? Its data is kept.")
-                .arg(client_->isUpdate(i, have) ? tr("Update") : tr("Replace"), have,
+                .arg(client_->isUpdate(i, have, from_.value(id)) ? tr("Update") : tr("Replace"), have,
                      QString::fromUtf8(e.app.version), src, sizeText(e.app.size));
-        if (client_->origin(id) != client_->sources()[e.source].url) {
+        if (from_.value(id) != client_->sources()[e.source].url) {
             q += " " + tr("It came from somewhere else.");
         }
     }
@@ -372,7 +374,6 @@ void StoreWindow::removeSelected()
         QMessageBox::warning(this, tr("App Store"), why);
         return;
     }
-    client_->forgetOrigin(id);
     readCard();
     fill();
 }

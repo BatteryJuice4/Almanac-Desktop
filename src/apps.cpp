@@ -13,6 +13,7 @@
 extern "C" {
 #include "os/pkg.h"
 #include "os/pkgzip.h"
+#include "os/store.h"
 #include "pda.h"
 }
 
@@ -131,6 +132,36 @@ bool Apps::install(const AppPackage &pkg, const QString &cardRoot, QString *why)
     return true;
 }
 
+// The device's store service, with its working memory lent for one call, on a card.
+template <typename F> static auto withStore(const QString &cardRoot, F f)
+{
+    std::vector<char> work(store_work_size());
+    Card::instance().useFolder(cardRoot);
+    store_begin(work.data());
+    auto r = f();
+    store_end();
+    Card::instance().useFolder({});
+    return r;
+}
+
+QString Apps::origin(const QString &cardRoot, const QString &id)
+{
+    return withStore(cardRoot, [&] {
+        char url[STORE_URL_MAX];
+        return store_origin(id.toUtf8().constData(), url, sizeof(url)) ? QString::fromUtf8(url)
+                                                                       : QString();
+    });
+}
+
+void Apps::setOrigin(const QString &cardRoot, const QString &id, const QString &url)
+{
+    withStore(cardRoot, [&] {
+        QByteArray u = url.toUtf8();
+        store_set_origin(id.toUtf8().constData(), url.isEmpty() ? nullptr : u.constData());
+        return 0;
+    });
+}
+
 bool Apps::installFile(const QString &file, const QString &cardRoot, QString id, QString *why)
 {
     if (id.isEmpty()) {
@@ -161,6 +192,7 @@ bool Apps::installFile(const QString &file, const QString &cardRoot, QString id,
                                                           QString::fromUtf8(pkgzip_error(rc)));
         return false;
     }
+    setOrigin(cardRoot, id, {});
     return true;
 }
 
@@ -173,5 +205,6 @@ bool Apps::remove(const QString &id, const QString &cardRoot, QString *why)
         *why = QObject::tr("Could not delete %1 (error %2).").arg(id).arg(rc);
         return false;
     }
+    setOrigin(cardRoot, id, {});
     return true;
 }

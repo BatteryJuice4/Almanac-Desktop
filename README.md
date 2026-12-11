@@ -127,10 +127,11 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
   good one kept); an app's description, icon and package must match the SHA-256 in the
   list. Search, **Updates only**, an app's page (its description as Markdown, no HTML),
   **Install** / **Update** / **Replace** on the chosen card (**Card…**), and **Remove
-  from Card**. The sources and where each app came from are kept in this app's data
-  folder (`store.json`, `store-cache/`), not on the card: updates are offered only from
-  the source an app came from. The device's own Store doesn't know where an app Desktop
-  installed came from, so it offers Replace rather than Update for it.
+  from Card**. The sources are kept in this app's data folder (`store.json`,
+  `store-cache/`). Where each app came from is kept on the card, in
+  `PDA/apps/.origins.json`, through the device's own `os/store.c`: the device's Store
+  reads the same file, so updates are offered on either side only from the source an app
+  came from. Installing a package file from Apps on Card, or deleting an app, forgets it.
 - **File ▸ Update Firmware** takes a `.uf2` file and checks it: RP2350 Arm firmware (not
   RP2040 or RISC-V), starting at the beginning of flash and ending below the top 1 MB,
   where the device keeps its settings. It then waits for the device in update mode (the
