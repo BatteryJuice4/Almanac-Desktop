@@ -13,11 +13,13 @@ class AppsDialog : public QDialog
   public:
     AppsDialog(const QString &cardRoot, QWidget *parent = nullptr);
     // Installs the package in `folder` (asking before replacing an installed copy).
-    void installFrom(const QString &folder);
+    void installFrom(const QString &folder); // a package folder or a .pda file
+    void installFile(const QString &file);
 
   private:
     void refresh();
-    void chooseAndInstall();
+    void chooseAndInstall();       // a .pda file
+    void chooseFolderAndInstall(); // a package folder
     void deleteSelected();
 
     QString card_;

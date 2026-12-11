@@ -24,6 +24,8 @@ class MainWindow : public QMainWindow
     void restoreBackup(const QString &card = {});
     // The Apps on Card window for a card (asked for if empty); installs `app` first if set.
     void manageApps(const QString &card = {}, const QString &app = {});
+    // File > App Store…: installing on `card`, or the open card.
+    void openStore(const QString &card = {});
     // Syncs the open folder with the Almanac used last over Bluetooth (`choose`, or none
     // yet: find one first).
     void syncOverBluetooth(bool choose);

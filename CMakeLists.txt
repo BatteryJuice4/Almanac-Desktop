@@ -31,7 +31,7 @@ if(NOT EXISTS ${PDA_ROOT}/third_party/sht4x-driver/src/sht4x.c)
 endif()
 
 # Qt is LGPLv3: link it dynamically (the default for distro and official Qt builds).
-find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network Bluetooth)
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network Bluetooth Test)
 
 # ---- The device's code, built for the PC ----------------------------------------------
 # The shared sources plus a HAL for the PC: host folders for storage (sim/fs_posix.c),
@@ -70,6 +70,8 @@ add_executable(almanac-desktop
     src/linksync.cpp
     src/devicepicker.cpp
     src/transfer.cpp
+    src/storeclient.cpp
+    src/storewindow.cpp
     src/tab.h # header-only QObject: listed so moc sees it
 )
 target_compile_options(almanac-desktop PRIVATE -Wall -Wextra)
@@ -108,6 +110,11 @@ target_include_directories(test_apps PRIVATE src)
 target_link_libraries(test_apps PRIVATE almanac_core Qt6::Gui)
 add_test(NAME desktop.apps COMMAND test_apps ${CMAKE_CURRENT_BINARY_DIR}/test-apps
          ${ALMANAC_OS_DIR}/sdk/examples)
+
+add_executable(test_store tests/test_store.cpp src/storeclient.cpp src/apps.cpp src/backup.cpp src/card.cpp)
+target_include_directories(test_store PRIVATE src)
+target_link_libraries(test_store PRIVATE almanac_core Qt6::Gui Qt6::Network Qt6::Test)
+add_test(NAME desktop.store COMMAND test_store ${CMAKE_CURRENT_BINARY_DIR}/test-store ${ALMANAC_OS_DIR})
 
 # PDA Link: packets, and sync against the device simulator if one is built (the OS repo
 # beside this one: ../Pico-PDA/build-sim/pda-sim, or set ALMANAC_PDA_SIM).

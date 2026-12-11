@@ -1,14 +1,18 @@
 #include "apps.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QObject>
 
 #include "backup.h"
 #include "card.h"
 
+#include <vector>
+
 extern "C" {
 #include "os/pkg.h"
+#include "os/pkgzip.h"
 #include "pda.h"
 }
 
@@ -124,6 +128,39 @@ bool Apps::install(const AppPackage &pkg, const QString &cardRoot, QString *why)
         return false;
     }
     QDir(old).removeRecursively();
+    return true;
+}
+
+bool Apps::installFile(const QString &file, const QString &cardRoot, QString id, QString *why)
+{
+    if (id.isEmpty()) {
+        char buf[PKG_ID_MAX + 1];
+        if (!pkgzip_id_of(QFileInfo(file).fileName().toUtf8().constData(), buf, sizeof(buf))) {
+            *why = QObject::tr("A package file is named after its app: tally.pda or "
+                               "tally.1.2.pda.");
+            return false;
+        }
+        id = QString::fromUtf8(buf);
+    }
+    QString cache = cardRoot + "/PDA/.cache/store";
+    QString copy = cache + "/download.pda";
+    QDir().mkpath(cache);
+    QFile::remove(copy);
+    if (!QFile::copy(file, copy)) {
+        *why = QObject::tr("Could not copy %1 to the card.").arg(file);
+        return false;
+    }
+    std::vector<unsigned char> work(PKGZIP_WORK_SIZE);
+    Card::instance().useFolder(cardRoot);
+    int rc = pkgzip_install("/sd/PDA/.cache/store/download.pda", id.toUtf8().constData(),
+                            work.data(), work.size());
+    Card::instance().useFolder({});
+    QFile::remove(copy);
+    if (rc != PKGZIP_OK) {
+        *why = QObject::tr("%1 was not installed: %2.").arg(QFileInfo(file).fileName(),
+                                                          QString::fromUtf8(pkgzip_error(rc)));
+        return false;
+    }
     return true;
 }
 

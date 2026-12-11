@@ -1,0 +1,211 @@
+// test_store.cpp — the store client (src/storeclient.h) against the OS repo's test source
+// (os/tests/ui/store/v1 and v2: signed with a test key by os/tools/mkstoretest.sh), served
+// by a small local web server: adding a source by its key, the signed lists, pages, icons,
+// installing on a card with the device's code, updates, a list its key didn't sign.
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "apps.h"
+#include "storeclient.h"
+
+// Serves files from `root` at http://127.0.0.1:PORT/store/..., or `override` for a path.
+class WebServer : public QObject
+{
+    Q_OBJECT
+  public:
+    QTcpServer server;
+    QString root;
+    QMap<QString, QByteArray> override;
+    QStringList asked;
+
+    WebServer()
+    {
+        server.listen(QHostAddress::LocalHost);
+        connect(&server, &QTcpServer::newConnection, this, [this]() {
+            QTcpSocket *s = server.nextPendingConnection();
+            connect(s, &QTcpSocket::readyRead, this, [this, s]() {
+                QByteArray req = s->readAll();
+                QString path = QString::fromLatin1(req.split(' ').value(1));
+                asked << path;
+                QByteArray body;
+                int status = 200;
+                if (override.contains(path)) {
+                    body = override[path];
+                } else {
+                    QFile f(root + path.mid(QString("/store").size()));
+                    if (path.startsWith("/store/") && !path.contains("..") && f.open(QIODevice::ReadOnly)) {
+                        body = f.readAll();
+                    } else {
+                        status = 404;
+                    }
+                }
+                s->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nConnection: close\r\n"
+                         "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                s->disconnectFromHost();
+            });
+        });
+    }
+    QString url() const
+    {
+        return QString("http://127.0.0.1:%1/store/").arg(server.serverPort());
+    }
+};
+
+static QString s_work, s_os; // from the command line (QtTest would read them as test names)
+
+class TestStore : public QObject
+{
+    Q_OBJECT
+    QString work_, os_;
+
+  private slots:
+    void initTestCase()
+    {
+        QVERIFY2(!s_work.isEmpty(), "usage: test_store WORKDIR OS_DIR");
+        work_ = s_work;
+        os_ = s_os;
+        QDir(work_).removeRecursively();
+        QVERIFY(QDir().mkpath(work_ + "/card/PDA"));
+    }
+
+    void addresses()
+    {
+        QCOMPARE(StoreClient::sourceUrl("www.test/store"), QString("https://www.test/store/"));
+        QCOMPARE(StoreClient::sourceUrl("github.com/ann/apps"),
+                 QString("https://raw.githubusercontent.com/ann/apps/HEAD/almanac/"));
+        QCOMPARE(StoreClient::sourceUrl(""), QString());
+    }
+
+    void flow()
+    {
+        WebServer web;
+        web.root = os_ + "/tests/ui/store/v1";
+        QString card = work_ + "/card", data = work_ + "/data";
+        StoreClient c(data);
+        QCOMPARE(c.apps().size(), 0);
+
+        // its key, and the fingerprint almanac-store printed for the test key
+        QSignalSpy key(&c, &StoreClient::keyFetched);
+        c.fetchKey(web.url());
+        QVERIFY(key.wait(5000));
+        QVERIFY2(key[0][2].toString().isEmpty(), qPrintable(key[0][2].toString()));
+        QByteArray k = key[0][1].toByteArray();
+        QCOMPARE(StoreClient::fingerprint(k), QString("zcpc xfhk zdhk vmkd qzth mmcd rdwh zwph"));
+        c.addSource("Test Apps", web.url(), k);
+
+        // the signed list
+        QSignalSpy ref(&c, &StoreClient::refreshed);
+        c.refresh();
+        QVERIFY(ref.wait(5000));
+        QCOMPARE(ref[0][0].toStringList(), QStringList());
+        QCOMPARE(c.apps().size(), 3);
+        int tiles = -1;
+        for (int i = 0; i < c.apps().size(); i++) {
+            if (QString(c.apps()[i].app.id) == "tiles") {
+                tiles = i;
+            }
+        }
+        QVERIFY(tiles >= 0);
+        QCOMPARE(QString(c.apps()[tiles].app.version), QString("1.0"));
+
+        // its page and icon, checked against the list
+        QSignalSpy page(&c, &StoreClient::pageReady);
+        c.fetchPage(tiles);
+        QVERIFY(page.wait(5000));
+        QVERIFY(page[0][1].toString().contains("fifteen puzzle"));
+        QSignalSpy icon(&c, &StoreClient::iconReady);
+        c.fetchIcon(tiles);
+        QVERIFY(icon.wait(5000));
+        QVERIFY(!icon[0][1].value<QImage>().isNull());
+
+        // installed with the device's code; it came from this source
+        QSignalSpy inst(&c, &StoreClient::installed);
+        c.install(tiles, card);
+        QVERIFY(inst.wait(5000));
+        QVERIFY2(inst[0][1].toBool(), qPrintable(inst[0][2].toString()));
+        QFile m(card + "/PDA/apps/tiles.pda/manifest.json");
+        QVERIFY(m.open(QIODevice::ReadOnly));
+        QVERIFY(m.readAll().contains("\"version\": \"1.0\""));
+        QVERIFY(!QFile::exists(card + "/PDA/.cache/store/download.pda"));
+        QCOMPARE(c.origin("tiles"), web.url());
+        QList<AppPackage> on = Apps::installed(card);
+        QCOMPARE(on.size(), 1);
+        QVERIFY(!c.isUpdate(tiles, on[0].version));
+
+        // Tiles 1.1: an update from the same source
+        web.root = os_ + "/tests/ui/store/v2";
+        c.refresh();
+        QVERIFY(ref.wait(5000));
+        QCOMPARE(ref[1][0].toStringList(), QStringList());
+        for (int i = 0; i < c.apps().size(); i++) {
+            if (QString(c.apps()[i].app.id) == "tiles") {
+                tiles = i;
+            }
+        }
+        QCOMPARE(QString(c.apps()[tiles].app.version), QString("1.1"));
+        QVERIFY(c.isUpdate(tiles, "1.0"));
+        c.install(tiles, card);
+        QVERIFY(inst.wait(5000));
+        QVERIFY2(inst[1][1].toBool(), qPrintable(inst[1][2].toString()));
+        QCOMPARE(Apps::installed(card)[0].version, QString("1.1"));
+
+        // a package that isn't the one the list names is refused
+        web.override["/store/pkg/units.1.0.pda"] = "not the package";
+        int units = -1;
+        for (int i = 0; i < c.apps().size(); i++) {
+            if (QString(c.apps()[i].app.id) == "units") {
+                units = i;
+            }
+        }
+        c.install(units, card);
+        QVERIFY(inst.wait(5000));
+        QVERIFY(!inst[2][1].toBool());
+        QCOMPARE(Apps::installed(card).size(), 1);
+
+        // v1's list with v2's signature: refused, the last good list kept
+        QFile v1(os_ + "/tests/ui/store/v1/index.json");
+        QVERIFY(v1.open(QIODevice::ReadOnly));
+        web.override["/store/index.json"] = v1.readAll();
+        c.refresh();
+        QVERIFY(ref.wait(5000));
+        QCOMPARE(ref[2][0].toStringList().size(), 1);
+        QVERIFY(ref[2][0].toStringList()[0].contains("not signed by its key"));
+        QCOMPARE(QString(c.apps()[tiles].app.version), QString("1.1"));
+
+        // a source whose key is another's: its cached list is never shown
+        StoreClient again(data);
+        QCOMPARE(again.sources().size(), 1);
+        QCOMPARE(again.apps().size(), 3);
+        QCOMPARE(again.origin("tiles"), web.url());
+        again.addSource("Test Apps", web.url(), QByteArray(32, 'x'));
+        QCOMPARE(again.apps().size(), 0);
+        again.removeSource(web.url());
+        QCOMPARE(StoreClient(data).sources().size(), 0);
+    }
+
+    void dropped()
+    {
+        // Apps on Card's Install App... with a .pda file
+        QString card = work_ + "/card2";
+        QVERIFY(QDir().mkpath(card + "/PDA"));
+        QString why;
+        QVERIFY2(Apps::installFile(os_ + "/tests/ui/store/v1/pkg/units.1.0.pda", card, {}, &why), qPrintable(why));
+        QCOMPARE(Apps::installed(card).size(), 1);
+        QVERIFY(!Apps::installFile(os_ + "/tests/ui/store/v1/index.json", card, {}, &why));
+    }
+};
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    if (argc >= 3) {
+        s_work = QString::fromLocal8Bit(argv[1]);
+        s_os = QString::fromLocal8Bit(argv[2]);
+    }
+    TestStore t;
+    return QTest::qExec(&t, 1, argv);
+}
+#include "test_store.moc"

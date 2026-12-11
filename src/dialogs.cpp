@@ -28,17 +28,20 @@ AppsDialog::AppsDialog(const QString &cardRoot, QWidget *parent) : QDialog(paren
     list_->setIconSize(QSize(32, 32));
     auto *buttons = new QDialogButtonBox(this);
     QPushButton *install = buttons->addButton(tr("Install App…"), QDialogButtonBox::ActionRole);
+    QPushButton *folder = buttons->addButton(tr("Install Folder…"), QDialogButtonBox::ActionRole);
     delete_ = buttons->addButton(tr("Delete"), QDialogButtonBox::ActionRole);
     buttons->addButton(QDialogButtonBox::Close);
     lay->addWidget(head_);
     lay->addWidget(list_);
-    auto *note = new QLabel(tr("Apps are folders ending in .pda. Installed apps appear in the "
-                               "device's launcher once the card is back in it."),
+    auto *note = new QLabel(tr("An app is a .pda file (one file, as the app store has them) or "
+                               "a folder ending in .pda. Installed apps appear in the device's "
+                               "launcher once the card is back in it."),
                             this);
     note->setWordWrap(true);
     lay->addWidget(note);
     lay->addWidget(buttons);
     connect(install, &QPushButton::clicked, this, &AppsDialog::chooseAndInstall);
+    connect(folder, &QPushButton::clicked, this, &AppsDialog::chooseFolderAndInstall);
     connect(delete_, &QPushButton::clicked, this, &AppsDialog::deleteSelected);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(list_, &QListWidget::currentRowChanged, this,
@@ -90,6 +93,10 @@ void AppsDialog::installFrom(const QString &folder)
 {
     AppPackage pkg;
     QString why;
+    if (QFileInfo(folder).isFile()) {
+        installFile(folder);
+        return;
+    }
     if (!Apps::readPackage(folder, &pkg, &why)) {
         QMessageBox::warning(this, tr("Install App"), why);
         return;
@@ -118,7 +125,48 @@ void AppsDialog::installFrom(const QString &folder)
     }
 }
 
+void AppsDialog::installFile(const QString &file)
+{
+    QString name = QFileInfo(file).fileName();
+    QString id = name.section('.', 0, 0);
+    for (const AppPackage &a : Apps::installed(card_)) {
+        if (a.id == id &&
+            QMessageBox::question(this, tr("Install App"),
+                                  tr("%1 %2 is installed. Replace it with %3? Its saved data is "
+                                     "kept.")
+                                      .arg(a.name, a.version, name)) != QMessageBox::Yes) {
+            return;
+        }
+    }
+    QString why;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    bool ok = Apps::installFile(file, card_, {}, &why);
+    QApplication::restoreOverrideCursor();
+    if (!ok) {
+        QMessageBox::warning(this, tr("Install App"), why);
+    }
+    refresh();
+    for (int i = 0; i < list_->count(); i++) {
+        if (list_->item(i)->data(Qt::UserRole).toString() == id) {
+            list_->setCurrentRow(i);
+        }
+    }
+}
+
 void AppsDialog::chooseAndInstall()
+{
+    QSettings s;
+    QString file = QFileDialog::getOpenFileName(this, tr("Install which app?"),
+                                                s.value("apps/last").toString(),
+                                                tr("App packages (*.pda)"));
+    if (file.isEmpty()) {
+        return;
+    }
+    s.setValue("apps/last", QFileInfo(file).absolutePath());
+    installFile(file);
+}
+
+void AppsDialog::chooseFolderAndInstall()
 {
     QSettings s;
     QString folder = QFileDialog::getExistingDirectory(

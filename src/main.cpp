@@ -45,6 +45,10 @@ int main(int argc, char **argv)
                                   "FOLDER");
     QCommandLineOption fwOpt("firmware", QApplication::tr("Start a firmware update with FILE."),
                              "FILE");
+    QCommandLineOption storeOpt("store", QApplication::tr("Show the app store, installing on CARD."), "CARD");
+    args.addOption(storeOpt);
+    QCommandLineOption waitOpt("wait", QApplication::tr("With --screenshot: wait MS first."), "MS");
+    args.addOption(waitOpt);
     args.addOption(appsOpt);
     args.addOption(installOpt);
     args.addOption(fwOpt);
@@ -92,6 +96,9 @@ int main(int argc, char **argv)
     if (args.isSet(appsOpt)) {
         QTimer::singleShot(0, &w, [&] { w.manageApps(args.value(appsOpt), args.value(installOpt)); });
     }
+    if (args.isSet(storeOpt)) {
+        QTimer::singleShot(0, &w, [&] { w.openStore(args.value(storeOpt)); });
+    }
     if (args.isSet(fwOpt)) {
         QTimer::singleShot(0, &w, [&] { runFirmwareUpdate(&w, args.value(fwOpt)); });
     }
@@ -100,7 +107,8 @@ int main(int argc, char **argv)
     }
     if (args.isSet(shot)) {
         // (A sync with the simulator needs a moment: grab its result.)
-        QTimer::singleShot(args.isSet(linkTcp) ? 4000 : 300, &w, [&] {
+        int wait = args.isSet(waitOpt) ? args.value(waitOpt).toInt() : args.isSet(linkTcp) ? 4000 : 300;
+        QTimer::singleShot(wait, &w, [&] {
             QWidget *top = QApplication::activeModalWidget();
             (top ? top : &w)->grab().save(args.value(shot));
             app.quit();

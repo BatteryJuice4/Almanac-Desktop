@@ -35,6 +35,12 @@ QList<AppPackage> installed(const QString &cardRoot);
 // in, so a failure leaves the card as it was.
 bool install(const AppPackage &pkg, const QString &cardRoot, QString *why);
 
+// Installs a one-file package (a .pda file, os/docs/store.md) with the device's own code
+// (os/pkgzip.c: checked, unpacked, swapped in for an installed copy; its data is kept).
+// `id` empty: from the file's name (tally.pda, tally.1.2.pda). The file is copied to the
+// card's PDA/.cache/store/ first (where the device's Store downloads), then removed.
+bool installFile(const QString &file, const QString &cardRoot, QString id, QString *why);
+
 // Deletes an installed app and its data, as Delete App does on the device.
 bool remove(const QString &id, const QString &cardRoot, QString *why);
 } // namespace Apps

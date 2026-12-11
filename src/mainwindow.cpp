@@ -37,6 +37,7 @@
 #include "transfer.h"
 #include "calendartab.h"
 #include "dialogs.h"
+#include "storewindow.h"
 #include "card.h"
 #include "contactstab.h"
 #include "memotab.h"
@@ -102,6 +103,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     auto *appsAct = new QAction(tr("&Apps on Card…"), this);
     appsAct->setToolTip(tr("Install or delete the card's Lua apps"));
     connect(appsAct, &QAction::triggered, this, [this] { manageApps(); });
+    auto *storeAct = new QAction(tr("App &Store…"), this);
+    storeAct->setToolTip(tr("Find apps in app store sources and install them on the card"));
+    connect(storeAct, &QAction::triggered, this, [this] { openStore(); });
     auto *fwAct = new QAction(tr("Update &Firmware…"), this);
     fwAct->setToolTip(tr("Copy a new system (.uf2 file) onto the device"));
     connect(fwAct, &QAction::triggered, this, [this] { runFirmwareUpdate(this); });
@@ -143,6 +147,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addAction(folderAct);
     file->addSeparator();
     file->addAction(appsAct);
+    file->addAction(storeAct);
     file->addAction(fwAct);
     file->addSeparator();
     file->addAction(quit);
@@ -810,6 +815,17 @@ void MainWindow::manageApps(const QString &given, const QString &app)
     }
     dlg.exec();
     afterCardChanged(root);
+}
+
+void MainWindow::openStore(const QString &given)
+{
+    QString root = Card::findRoot(given.isEmpty() && Card::instance().isOpen() ? Card::instance().root() : given);
+    StoreWindow w(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation), root, this);
+    w.start(true);
+    w.exec();
+    if (!w.card().isEmpty()) {
+        afterCardChanged(w.card());
+    }
 }
 
 void MainWindow::chooseCard()

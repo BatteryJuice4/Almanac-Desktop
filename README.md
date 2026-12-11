@@ -108,14 +108,29 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
 
 ## Apps and firmware
 
-- **File ▸ Apps on Card** lists the Lua apps on a card the way the device's launcher
-  will (same code, `os/firmware/os/pkg.c`), with their icons. **Install App…** takes an
+- **File ▸ Apps on Card** lists the apps on a card the way the device's launcher
+  will (same code, `os/firmware/os/pkg.c`), with their icons. **Install App…** takes a
+  one-file package (a `.pda` file, as the app store has them), checked, unpacked and
+  swapped in by the device's own `os/firmware/os/pkgzip.c` (through the card's
+  `PDA/.cache/store/`, where the device's Store downloads too). **Install Folder…** takes an
   app folder (`<id>.pda`), checks it as the device would (name, `main.lua`, a valid
   `manifest.json`, an app API this system knows) and copies it into `PDA/apps/`. A newer
   version replaces the installed one after asking; the app's saved data is kept. The
   copy is finished as `<id>.pda.installing` (not listed by the device) and swapped in
   only when complete. There is no set number of apps. **Delete** removes an app and its
   data, like Delete App on the device.
+- **File ▸ App Store…** browses app store sources (`os/docs/store.md`): the store's own
+  server (`../Almanac-Store`), anyone's site, or a GitHub repository
+  (`github.com/OWNER/REPO`). As on the device: **Sources… ▸ Add…** shows the source's key
+  fingerprint and asks before trusting it; each list must be signed by its key (checked
+  again when read back from the cache; a list it didn't sign is refused and the last
+  good one kept); an app's description, icon and package must match the SHA-256 in the
+  list. Search, **Updates only**, an app's page (its description as Markdown, no HTML),
+  **Install** / **Update** / **Replace** on the chosen card (**Card…**), and **Remove
+  from Card**. The sources and where each app came from are kept in this app's data
+  folder (`store.json`, `store-cache/`), not on the card: updates are offered only from
+  the source an app came from. The device's own Store doesn't know where an app Desktop
+  installed came from, so it offers Replace rather than Update for it.
 - **File ▸ Update Firmware** takes a `.uf2` file and checks it: RP2350 Arm firmware (not
   RP2040 or RISC-V), starting at the beginning of flash and ending below the top 1 MB,
   where the device keeps its settings. It then waits for the device in update mode (the
