@@ -4,6 +4,12 @@
 #include <QLabel>
 #include <QWidget>
 
+// "1 memo", "12 memos": `many` holds %1.
+inline QString counted(int n, const QString &one, const QString &many)
+{
+    return n == 1 ? one : many.arg(n);
+}
+
 class Tab : public QWidget
 {
     Q_OBJECT
@@ -18,8 +24,17 @@ class Tab : public QWidget
         return true;
     }
 
+    // Something is being edited that is not saved yet.
+    virtual bool edited() const
+    {
+        return false;
+    }
+    // Shows the record with this ID (Found::id), after activate().
+    virtual void reveal(const QString &id) = 0;
+
   signals:
     void status(const QString &text);
+    void touched(); // edited() became true
 
   protected:
     // A warning line shown above the tab's contents (empty hides it).

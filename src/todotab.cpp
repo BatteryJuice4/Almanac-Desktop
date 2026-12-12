@@ -9,6 +9,7 @@
 #include <QVBoxLayout>
 
 #include "card.h"
+#include "history.h"
 
 namespace
 {
@@ -51,6 +52,12 @@ void TodoTab::activate(bool reload)
         setBanner(banner_, tr("Cannot read the to-do list (%1).").arg(n));
     }
     fill();
+}
+
+void TodoTab::reveal(const QString &id)
+{
+    fill(id);
+    table_->setFocus();
 }
 
 void TodoTab::fill(const QString &selectId)
@@ -100,11 +107,12 @@ void TodoTab::fill(const QString &selectId)
         table_->scrollToItem(table_->item(selectRow, COL_TEXT));
     }
     filling_ = false;
-    emit status(tr("%n to-do item(s)", nullptr, n));
+    emit status(counted(n, tr("1 to-do"), tr("%1 to-dos")));
 }
 
-bool TodoTab::save()
+bool TodoTab::save(const QString &what)
 {
+    History::Change note(what, {Card::ToDo});
     int r = todo_db_save();
     if (r < 0) {
         QMessageBox::warning(this, tr("To Do"), tr("Saving PDA/todo.json failed (%1).").arg(r));
@@ -157,7 +165,7 @@ void TodoTab::cellChanged(int row, int col)
     }
     QString id = QString::fromUtf8(t->id);
     todo_db_resort(row);
-    save();
+    save(tr("Change to a To-Do"));
     fill(id);
 }
 
@@ -176,7 +184,7 @@ void TodoTab::addItem()
         return;
     }
     QString id = QString::fromUtf8(todo_db_get(at)->id);
-    save();
+    save(tr("New To-Do"));
     fill(id);
     for (int r = 0; r < table_->rowCount(); r++) {
         if (table_->item(r, COL_TEXT)->isSelected()) {
@@ -195,7 +203,7 @@ void TodoTab::deleteItem()
     if (rows.isEmpty() || Card::instance().use(Card::ToDo) < 0) {
         return;
     }
-    if (QMessageBox::question(this, tr("To Do"), tr("Delete %n item(s)?", nullptr, rows.size())) !=
+    if (QMessageBox::question(this, tr("To Do"), rows.size() == 1 ? tr("Delete this item?") : tr("Delete %1 items?").arg(rows.size())) !=
         QMessageBox::Yes) {
         return;
     }
@@ -203,7 +211,7 @@ void TodoTab::deleteItem()
     for (int r : rows) {
         todo_db_remove(r);
     }
-    save();
+    save(rows.size() == 1 ? tr("Delete To-Do") : tr("Delete To-Dos"));
     fill();
 }
 
@@ -217,6 +225,6 @@ void TodoTab::purgeDone()
         return;
     }
     todo_db_purge_done();
-    save();
+    save(tr("Purge Done"));
     fill();
 }

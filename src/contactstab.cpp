@@ -14,6 +14,7 @@
 #include <QVBoxLayout>
 
 #include "card.h"
+#include "history.h"
 
 static const char *const kLabels[15] = {
     QT_TRANSLATE_NOOP("ContactsTab", "Last name:"), QT_TRANSLATE_NOOP("ContactsTab", "First name:"),
@@ -49,7 +50,7 @@ ContactsTab::ContactsTab(QWidget *parent) : Tab(parent)
     fl->addRow(QString(), private_);
     info_ = new QLabel(form_);
     info_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    info_->setStyleSheet("QLabel { color: gray; }");
+    info_->setForegroundRole(QPalette::PlaceholderText);
     fl->addRow(QString(), info_);
     connect(note_, &QPlainTextEdit::textChanged, this, &ContactsTab::markDirty);
     connect(private_, &QCheckBox::toggled, this, &ContactsTab::markDirty);
@@ -112,6 +113,7 @@ void ContactsTab::markDirty()
 {
     if (!filling_) {
         dirty_ = true;
+        emit touched();
     }
 }
 
@@ -123,6 +125,14 @@ void ContactsTab::activate(bool reload)
     int n = Card::instance().use(Card::Address, reload);
     setBanner(banner_, n < 0 ? tr("Cannot read the contacts (%1).").arg(n) : QString());
     fill(uid);
+}
+
+void ContactsTab::reveal(const QString &id)
+{
+    if (saveCurrent()) {
+        search_->clear();
+        fill(id);
+    }
 }
 
 bool ContactsTab::leave()
@@ -161,7 +171,7 @@ void ContactsTab::fill(const QString &selectUid)
     search_->setText(search_->text()); // re-apply the filter
     emit search_->textChanged(search_->text());
     new_->setEnabled(writable);
-    emit status(tr("%n contact(s)", nullptr, n));
+    emit status(counted(n, tr("1 contact"), tr("%1 contacts")));
 }
 
 void ContactsTab::show(int rec)
@@ -240,7 +250,11 @@ bool ContactsTab::saveCurrent()
         addr_db_set_private(rec, private_->isChecked());
     }
     QString uid = QString::fromUtf8(addr_db_field(rec, ADDR_UID));
-    int r = addr_db_save();
+    int r;
+    {
+        History::Change note(cur_ < 0 ? tr("New Contact") : tr("Change to a Contact"), {Card::Address});
+        r = addr_db_save();
+    }
     if (r < 0) {
         QMessageBox::warning(this, tr("Address"),
                              tr("Saving PDA/contacts.vcf failed (%1).").arg(r));
@@ -281,7 +295,11 @@ void ContactsTab::deleteContact()
     }
     addr_db_remove(cur_);
     dirty_ = false;
-    int r = addr_db_save();
+    int r;
+    {
+        History::Change note(tr("Delete Contact"), {Card::Address});
+        r = addr_db_save();
+    }
     if (r < 0) {
         QMessageBox::warning(this, tr("Address"),
                              tr("Saving PDA/contacts.vcf failed (%1).").arg(r));

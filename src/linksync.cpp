@@ -404,6 +404,11 @@ bool LinkSync::push(Kind k, const Recs &before, const Recs &after, SyncResult *r
     return allOk;
 }
 
+SyncResult LinkSync::plan(bool merge)
+{
+    return Sync(pc_, mirror(), basePath()).plan(merge);
+}
+
 SyncResult LinkSync::run(bool merge, const Progress &progress)
 {
     Side side(mirror());

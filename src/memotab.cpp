@@ -10,6 +10,7 @@
 #include <QVBoxLayout>
 
 #include "card.h"
+#include "history.h"
 
 MemoTab::MemoTab(QWidget *parent) : Tab(parent)
 {
@@ -56,11 +57,13 @@ MemoTab::MemoTab(QWidget *parent) : Tab(parent)
     connect(edit_, &QPlainTextEdit::textChanged, this, [this] {
         if (!filling_) {
             dirty_ = true;
+            emit touched();
         }
     });
     connect(private_, &QCheckBox::toggled, this, [this] {
         if (!filling_) {
             dirty_ = true;
+            emit touched();
         }
     });
     connect(new_, &QPushButton::clicked, this, &MemoTab::newMemo);
@@ -76,6 +79,13 @@ void MemoTab::activate(bool reload)
                        ? QString::fromUtf8(memo_db_name(cur_))
                        : QString();
     fill(name);
+}
+
+void MemoTab::reveal(const QString &id)
+{
+    if (saveCurrent()) {
+        fill(id);
+    }
 }
 
 bool MemoTab::leave()
@@ -106,7 +116,7 @@ void MemoTab::fill(const QString &selectName)
     filling_ = false;
     show(sel);
     new_->setEnabled(ok);
-    emit status(tr("%n memo(s)", nullptr, n));
+    emit status(counted(n, tr("1 memo"), tr("%1 memos")));
 }
 
 void MemoTab::show(int i)
@@ -159,7 +169,11 @@ bool MemoTab::saveCurrent()
         dirty_ = false;
         return true; // an empty new memo: nothing to keep
     }
-    int r = memo_db_save_ex(cur_, text.constData(), private_->isChecked());
+    int r;
+    {
+        History::Change note(cur_ < 0 ? tr("New Memo") : tr("Change to a Memo"), {Card::Memos});
+        r = memo_db_save_ex(cur_, text.constData(), private_->isChecked());
+    }
     dirty_ = false;
     if (r < 0 && !text.trimmed().isEmpty()) {
         QMessageBox::warning(this, tr("Memo Pad"), tr("Saving the memo failed (%1).").arg(r));
@@ -192,7 +206,11 @@ void MemoTab::deleteMemo()
         QMessageBox::Yes) {
         return;
     }
-    int r = memo_db_delete(cur_);
+    int r;
+    {
+        History::Change note(tr("Delete Memo"), {Card::Memos});
+        r = memo_db_delete(cur_);
+    }
     if (r < 0) {
         QMessageBox::warning(this, tr("Memo Pad"), tr("Deleting the memo failed (%1).").arg(r));
     }

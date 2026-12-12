@@ -156,6 +156,16 @@ QStringList Sync::unfamiliarKinds()
 
 SyncResult Sync::run(bool merge)
 {
+    return work(merge, false);
+}
+
+SyncResult Sync::plan(bool merge)
+{
+    return work(merge, true);
+}
+
+SyncResult Sync::work(bool merge, bool dry)
+{
     SyncResult res;
     QMap<int, Base> base = readBase(baseFile_);
     Side card(card_), pc(pc_);
@@ -163,7 +173,8 @@ SyncResult Sync::run(bool merge)
         Kind k = (Kind)ki;
         Recs C, P;
         QString why;
-        if (!card.list(k, true, &C, &why) || !pc.list(k, true, &P, &why)) {
+        // (A plan gives records without an ID one in memory only: new on their side in both.)
+        if (!card.list(k, !dry, &C, &why) || !pc.list(k, !dry, &P, &why)) {
             res.errors << why;
             continue; /* its base stays as it was */
         }
@@ -180,6 +191,7 @@ SyncResult Sync::run(bool merge)
         QStringList sorted(ids.begin(), ids.end());
         sorted.sort();
         const QString label = QObject::tr(kKindLabel[k]);
+        const auto step = [&](SyncStep::What w, const QString &title) { res.steps << SyncStep{w, label, title}; };
         for (const QString &id : sorted) {
             bool inC = C.contains(id), inP = P.contains(id), inB = b.contains(id);
             const Rec c = C.value(id), p = P.value(id);
@@ -196,27 +208,32 @@ SyncResult Sync::run(bool merge)
                     toPc.add << copy;
                     toCard.add << copy;
                     res.conflicts++;
+                    step(SyncStep::KeepBoth, p.title);
                     res.log << QObject::tr("%1: \"%2\" was changed on both; both versions kept.")
                                    .arg(label, p.title);
                 } else if (cChanged) {
                     toPc.remove << id;
                     toPc.add << qMakePair(id, c.text);
                     res.toPc++;
+                    step(SyncStep::ToPc, c.title);
                     res.log << QObject::tr("%1: \"%2\" changed on the card.").arg(label, c.title);
                 } else {
                     toCard.remove << id;
                     toCard.add << qMakePair(id, p.text);
                     res.toCard++;
+                    step(SyncStep::ToCard, p.title);
                     res.log << QObject::tr("%1: \"%2\" changed on the PC.").arg(label, p.title);
                 }
             } else if (inC) {
                 if (inB && !cChanged) { /* deleted on the PC */
                     toCard.remove << id;
                     res.deletedCard++;
+                    step(SyncStep::DeleteOnCard, c.title);
                     res.log << QObject::tr("%1: \"%2\" deleted (deleted on the PC).").arg(label, c.title);
                 } else {
                     toPc.add << qMakePair(id, c.text);
                     res.toPc++;
+                    step(SyncStep::ToPc, c.title);
                     res.log << (inB ? QObject::tr("%1: \"%2\" changed on the card, so it was not "
                                                   "deleted.")
                                     : QObject::tr("%1: \"%2\" new on the card."))
@@ -226,16 +243,21 @@ SyncResult Sync::run(bool merge)
                 if (inB && !pChanged) { /* deleted on the card */
                     toPc.remove << id;
                     res.deletedPc++;
+                    step(SyncStep::DeleteOnPc, p.title);
                     res.log << QObject::tr("%1: \"%2\" deleted (deleted on the card).").arg(label, p.title);
                 } else {
                     toCard.add << qMakePair(id, p.text);
                     res.toCard++;
+                    step(SyncStep::ToCard, p.title);
                     res.log << (inB ? QObject::tr("%1: \"%2\" changed on the PC, so it was not "
                                                   "deleted.")
                                     : QObject::tr("%1: \"%2\" new on the PC."))
                                    .arg(label, p.title);
                 }
             }
+        }
+        if (dry) {
+            continue;
         }
         if (!card.apply(k, toCard, &why) || !pc.apply(k, toPc, &why)) {
             res.errors << why;
@@ -255,7 +277,7 @@ SyncResult Sync::run(bool merge)
         base[k] = nb;
     }
     Card::instance().useFolder({});
-    if (!writeBase(baseFile_, base)) {
+    if (!dry && !writeBase(baseFile_, base)) {
         res.errors << QObject::tr("Could not save the sync state (%1).").arg(baseFile_);
     }
     return res;

@@ -643,7 +643,7 @@ QList<QByteArray> csvContacts(const QString &text, ImportResult *res)
         cards << buildCard(f);
     }
     if (empty) {
-        res->notes << QObject::tr("%n empty row(s) skipped.", nullptr, empty);
+        res->notes << (empty == 1 ? QObject::tr("1 empty row skipped.") : QObject::tr("%1 empty rows skipped.").arg(empty));
     }
     return cards;
 }
@@ -762,7 +762,7 @@ void importCalendar(const QString &root, const QByteArray &text, ImportResult *r
         in << r;
     }
     if (cut) {
-        res->notes << QObject::tr("%n to-do(s) cut to the device's %1 bytes.", nullptr, cut).arg(TODO_TEXT_MAX - 1);
+        res->notes << QObject::tr("To-dos cut to the device's %1 bytes: %2.").arg(TODO_TEXT_MAX - 1).arg(cut);
     }
     apply(KTodo, root, in, have, [](const Rec &) { return QString(); },
           [todoSig](const Rec &r) {

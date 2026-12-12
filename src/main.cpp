@@ -8,6 +8,7 @@
 #include "dialogs.h"
 #include "link.h"
 #include "mainwindow.h"
+#include "theme.h"
 
 int main(int argc, char **argv)
 {
@@ -59,10 +60,20 @@ int main(int argc, char **argv)
     args.addOption(fwOpt);
     args.addOption(backupOpt);
     args.addOption(restoreOpt);
+    QCommandLineOption themeOpt("theme", QApplication::tr("The look, this time: dark, light or system."), "LOOK");
+    QCommandLineOption findOpt("find", QApplication::tr("Search for TEXT first."), "TEXT");
+    args.addOption(themeOpt);
+    args.addOption(findOpt);
     args.addOption(shot);
     args.addOption(tab);
     args.process(app);
 
+    if (args.isSet(themeOpt)) {
+        const QString t = args.value(themeOpt);
+        Theme::apply(t == "light" ? Theme::Light : t == "system" ? Theme::System : Theme::Dark);
+    } else {
+        Theme::applySaved();
+    }
     MainWindow w;
     w.show();
     QString folder = args.positionalArguments().value(0);
@@ -80,7 +91,10 @@ int main(int argc, char **argv)
         }
     }
     if (args.isSet(syncOpt)) {
-        w.syncWithCard(args.value(syncOpt));
+        QTimer::singleShot(0, &w, [&] { w.syncWithCard(args.value(syncOpt)); });
+    }
+    if (args.isSet(findOpt)) {
+        w.findEverywhere(args.value(findOpt));
     }
     if (args.isSet(linkTcp)) {
         QTimer::singleShot(0, &w, [&] {

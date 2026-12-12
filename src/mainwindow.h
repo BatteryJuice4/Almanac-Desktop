@@ -4,7 +4,12 @@
 #include <QMainWindow>
 
 class QAction;
+class QLineEdit;
+class QStackedWidget;
 class QTabWidget;
+class QTimer;
+class Finder;
+class FinderPage;
 class Tab;
 class LinkTransport;
 struct SyncResult;
@@ -14,6 +19,7 @@ class MainWindow : public QMainWindow
     Q_OBJECT
   public:
     explicit MainWindow(QWidget *parent = nullptr);
+    ~MainWindow() override;
     // Opens a card or folder; false (after telling the user) if it has no Almanac data.
     bool openCard(const QString &folder, bool ask = true);
     // Syncs the open folder (the PC's copy) with a card; asks for the card if empty.
@@ -37,9 +43,12 @@ class MainWindow : public QMainWindow
     void importFiles(QStringList files = {});
     // Exports the open folder's data (asks what and where if `dir` is empty; else all).
     void exportData(const QString &dir = {});
+    // Types into the search field (for screenshots and tests).
+    void findEverywhere(const QString &text);
 
   protected:
     void closeEvent(QCloseEvent *e) override;
+    bool eventFilter(QObject *o, QEvent *e) override;
 
   private:
     void chooseCard();
@@ -50,6 +59,13 @@ class MainWindow : public QMainWindow
     QString backupFolder() const;
     void afterCardChanged(const QString &cardRoot);
     int askMerge(const QStringList &odd, const QString &what);
+    void undo(bool redo);
+    void showUndo();
+    void search();
+    void endSearch();
+    void openFound(int kind, const QString &id);
+    // What the sync will do, for the user to agree to. False: they cancelled.
+    bool confirmSync(const SyncResult &plan, const QString &with, bool merge);
     void showSyncResult(const SyncResult &r, const QString &title, const QString &head);
 
     QTabWidget *tabs_;
@@ -58,4 +74,10 @@ class MainWindow : public QMainWindow
     QAction *linkAct_;
     QAction *importAct_;
     QAction *exportAct_;
+    QAction *undoAct_, *redoAct_;
+    QStackedWidget *center_;
+    QLineEdit *find_;
+    QTimer *findTimer_;
+    FinderPage *found_;
+    Finder *finder_ = nullptr; // what it read, while the search is open
 };

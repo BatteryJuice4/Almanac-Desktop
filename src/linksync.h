@@ -51,6 +51,8 @@ class LinkSync
     bool mergeNext() const;     // the last sync did not finish sending: merge
     QStringList unfamiliarKinds(); // as Sync::unfamiliarKinds, for the device's data
 
+    // What run() would do now: nothing is written or sent.
+    SyncResult plan(bool merge);
     // Syncs, then sends the changes to the device.
     SyncResult run(bool merge, const Progress &progress);
 

@@ -1,6 +1,14 @@
 #include "mainwindow.h"
 
 #include <QAction>
+#include <QActionGroup>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QStackedWidget>
+#include <QHeaderView>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QTreeWidget>
 #include <QCheckBox>
 #include <QGroupBox>
 #include <QScopeGuard>
@@ -30,8 +38,12 @@
 #include <QHostInfo>
 #include <QToolBar>
 
+#include <memory>
+
 #include "backup.h"
 #include "devicepicker.h"
+#include "finder.h"
+#include "history.h"
 #include "link.h"
 #include "linksync.h"
 #include "transfer.h"
@@ -42,6 +54,7 @@
 #include "contactstab.h"
 #include "memotab.h"
 #include "sync.h"
+#include "theme.h"
 #include "todotab.h"
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
@@ -54,11 +67,21 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
                            QT_TR_NOOP("Memos")};
     for (int i = 0; i < 4; i++) {
         tabs_->addTab(pages[i], tr(names[i]));
+        connect(pages[i], &Tab::touched, this, &MainWindow::showUndo);
         connect(pages[i], &Tab::status, this,
                 [this](const QString &s) { statusBar()->showMessage(s); });
     }
     tabs_->setEnabled(false);
-    setCentralWidget(tabs_);
+    found_ = new FinderPage(this);
+    connect(found_, &FinderPage::chosen, this, &MainWindow::openFound);
+    center_ = new QStackedWidget(this);
+    center_->addWidget(tabs_);
+    center_->addWidget(found_);
+    setCentralWidget(center_);
+    findTimer_ = new QTimer(this);
+    findTimer_->setSingleShot(true);
+    findTimer_->setInterval(200);
+    connect(findTimer_, &QTimer::timeout, this, &MainWindow::search);
 
     auto *open = new QAction(tr("&Open Card or Folder…"), this);
     open->setShortcut(QKeySequence::Open);
@@ -139,6 +162,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addAction(syncAct_);
     file->addAction(linkAct_);
     file->addAction(pickAct);
+    auto *showAct = file->addAction(tr("Show C&hanges before Syncing"));
+    showAct->setObjectName("sync-preview");
+    showAct->setCheckable(true);
+    connect(file, &QMenu::aboutToShow, this, [showAct] {
+        showAct->setChecked(QSettings().value("sync/preview", true).toBool());
+    });
+    connect(showAct, &QAction::triggered, this, [](bool on) { QSettings().setValue("sync/preview", on); });
     file->addSeparator();
     file->addAction(importAct_);
     file->addAction(exportAct_);
@@ -152,6 +182,36 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addAction(fwAct);
     file->addSeparator();
     file->addAction(quit);
+    undoAct_ = new QAction(this);
+    undoAct_->setShortcut(QKeySequence::Undo);
+    connect(undoAct_, &QAction::triggered, this, [this] { undo(false); });
+    redoAct_ = new QAction(this);
+    redoAct_->setShortcuts({QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")});
+    connect(redoAct_, &QAction::triggered, this, [this] { undo(true); });
+    connect(&History::instance(), &History::changed, this, &MainWindow::showUndo);
+    showUndo();
+    auto *findAct = new QAction(tr("&Find…"), this);
+    findAct->setShortcut(QKeySequence::Find);
+    findAct->setToolTip(tr("Search events, contacts, to-dos and memos at once"));
+    connect(findAct, &QAction::triggered, this, [this] {
+        find_->setFocus();
+        find_->selectAll();
+    });
+    QMenu *edit = menuBar()->addMenu(tr("&Edit"));
+    connect(edit, &QMenu::aboutToShow, this, &MainWindow::showUndo);
+    edit->addAction(undoAct_);
+    edit->addAction(redoAct_);
+    edit->addSeparator();
+    edit->addAction(findAct);
+    QMenu *view = menuBar()->addMenu(tr("&View"));
+    auto *looks = new QActionGroup(this);
+    for (Theme::Kind k : {Theme::Dark, Theme::Light, Theme::System}) {
+        QAction *a = view->addAction(Theme::name(k));
+        a->setCheckable(true);
+        a->setChecked(Theme::kind() == k);
+        looks->addAction(a);
+        connect(a, &QAction::triggered, this, [k] { Theme::choose(k); });
+    }
     menuBar()->addMenu(tr("&Help"))->addAction(about);
     QToolBar *tb = addToolBar(tr("Main"));
     tb->setObjectName("main");
@@ -160,6 +220,24 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     tb->addAction(reloadAct);
     tb->addAction(syncAct_);
     tb->addAction(linkAct_);
+    auto *gap = new QWidget(tb);
+    gap->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    tb->addWidget(gap);
+    find_ = new QLineEdit(tb);
+    find_->setObjectName("find-everywhere");
+    find_->setPlaceholderText(tr("Find in everything (Ctrl+F)"));
+    find_->setClearButtonEnabled(true);
+    find_->setMaximumWidth(280);
+    find_->setEnabled(false);
+    tb->addWidget(find_);
+    connect(find_, &QLineEdit::textChanged, findTimer_, qOverload<>(&QTimer::start));
+    connect(find_, &QLineEdit::returnPressed, this, [this] {
+        search();
+        if (center_->currentWidget() == found_) {
+            found_->openFirst();
+        }
+    });
+    qApp->installEventFilter(this); // keys in the search field; Ctrl+Z in a field with nothing to undo
 
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::tabChanged);
     statusBar()->showMessage(tr("Open a card (or a folder holding its PDA folder) to begin."));
@@ -170,8 +248,146 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     }
 }
 
+MainWindow::~MainWindow()
+{
+    qApp->removeEventFilter(this);
+    delete finder_;
+}
+
+// ---- Undo --------------------------------------------------------------------------------
+
+void MainWindow::showUndo()
+{
+    const History &h = History::instance();
+    // what is being typed is taken back first (undo() saves it, so that it can be done again)
+    const bool typing = lastTab_ >= 0 && static_cast<Tab *>(tabs_->widget(lastTab_))->edited();
+    undoAct_->setEnabled(typing || h.canUndo());
+    redoAct_->setEnabled(!typing && h.canRedo());
+    undoAct_->setText(typing ? tr("&Undo These Changes") : h.canUndo() ? tr("&Undo %1").arg(h.undoText().replace('&', "&&")) : tr("&Undo"));
+    redoAct_->setText(h.canRedo() ? tr("&Redo %1").arg(h.redoText().replace('&', "&&")) : tr("&Redo"));
+}
+
+void MainWindow::undo(bool redo)
+{
+    // what is being typed is saved first: then that is the change taken back
+    if (!Card::instance().isOpen() || !leaveTab()) {
+        return;
+    }
+    History &h = History::instance();
+    if (redo ? !h.canRedo() : !h.canUndo()) {
+        return;
+    }
+    const QString what = redo ? h.redoText() : h.undoText();
+    QString why;
+    const Card::Data kind = redo ? h.redo(&why) : h.undo(&why);
+    if (kind != Card::None) { // where it can be seen
+        QSignalBlocker quiet(tabs_);
+        lastTab_ = int(kind) - 1;
+        tabs_->setCurrentIndex(lastTab_);
+    }
+    static_cast<Tab *>(tabs_->currentWidget())->activate(true);
+    showUndo();
+    if (kind == Card::None) {
+        QMessageBox::warning(this, redo ? tr("Redo") : tr("Undo"), why);
+        return;
+    }
+    statusBar()->showMessage((redo ? tr("Done again: %1.") : tr("Undone: %1.")).arg(what));
+}
+
+bool MainWindow::eventFilter(QObject *o, QEvent *e)
+{
+    if (o == find_ && e->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent *>(e)->key();
+        if (key == Qt::Key_Escape) {
+            endSearch();
+            return true;
+        }
+        if (key == Qt::Key_Down && center_->currentWidget() == found_) {
+            found_->focusList();
+            return true;
+        }
+    }
+    // A text field keeps Ctrl+Z for itself even when it has nothing to undo: then it is for
+    // the last change to the card.
+    if (e->type() == QEvent::ShortcutOverride && static_cast<QKeyEvent *>(e)->matches(QKeySequence::Undo)) {
+        bool own = true;
+        if (auto *l = qobject_cast<QLineEdit *>(o)) {
+            own = l->isUndoAvailable();
+        } else if (auto *t = qobject_cast<QPlainTextEdit *>(o)) {
+            own = t->document()->isUndoAvailable();
+        }
+        if (!own) {
+            e->ignore();
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(o, e);
+}
+
+// ---- Find in everything --------------------------------------------------------------------
+
+void MainWindow::findEverywhere(const QString &text)
+{
+    find_->setText(text);
+    search();
+}
+
+void MainWindow::search()
+{
+    findTimer_->stop();
+    const QString text = find_->text().simplified();
+    if (!Card::instance().isOpen()) {
+        return;
+    }
+    if (text.isEmpty()) {
+        if (center_->currentWidget() == found_) {
+            endSearch();
+        }
+        return;
+    }
+    if (!finder_) {
+        if (lastTab_ >= 0 && !static_cast<Tab *>(tabs_->widget(lastTab_))->leave()) {
+            return;
+        }
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        finder_ = new Finder;
+        finder_->load();
+        QApplication::restoreOverrideCursor();
+    }
+    found_->show(text, finder_->find(text));
+    center_->setCurrentWidget(found_);
+}
+
+// Back to the tabs, with what they show read again (the search unloaded it).
+void MainWindow::endSearch()
+{
+    findTimer_->stop();
+    if (!find_->text().isEmpty()) {
+        QSignalBlocker quiet(find_);
+        find_->clear();
+    }
+    if (!finder_) {
+        return;
+    }
+    delete finder_;
+    finder_ = nullptr;
+    center_->setCurrentWidget(tabs_);
+    static_cast<Tab *>(tabs_->currentWidget())->activate(true);
+}
+
+void MainWindow::openFound(int kind, const QString &id)
+{
+    endSearch();
+    tabs_->setCurrentIndex(kind - 1);
+    auto *tab = static_cast<Tab *>(tabs_->currentWidget());
+    if (tabs_->currentIndex() == kind - 1) {
+        tab->reveal(id);
+    }
+}
+
 bool MainWindow::openCard(const QString &folder, bool ask)
 {
+    endSearch();
     if (Card::instance().isOpen() && lastTab_ >= 0 &&
         !static_cast<Tab *>(tabs_->widget(lastTab_))->leave()) {
         return false;
@@ -195,6 +411,7 @@ bool MainWindow::openCard(const QString &folder, bool ask)
         QMessageBox::warning(this, tr("Almanac Desktop"), why);
         return false;
     }
+    History::instance().clear();
     QSettings().setValue("card/last", Card::instance().root());
     setWindowTitle(tr("%1 — Almanac Desktop").arg(Card::instance().root()));
     tabs_->setEnabled(true);
@@ -202,6 +419,7 @@ bool MainWindow::openCard(const QString &folder, bool ask)
     linkAct_->setEnabled(true);
     importAct_->setEnabled(true);
     exportAct_->setEnabled(true);
+    find_->setEnabled(true);
     lastTab_ = tabs_->currentIndex();
     static_cast<Tab *>(tabs_->currentWidget())->activate(true);
     return true;
@@ -209,6 +427,7 @@ bool MainWindow::openCard(const QString &folder, bool ask)
 
 bool MainWindow::leaveTab()
 {
+    endSearch();
     return lastTab_ < 0 || static_cast<Tab *>(tabs_->widget(lastTab_))->leave();
 }
 
@@ -267,8 +486,18 @@ void MainWindow::syncWithCard(const QString &cardArg)
         merge = answer == 1;
     }
 
+    if (s.value("sync/preview", true).toBool()) {
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const SyncResult plan = sync.plan(merge);
+        QApplication::restoreOverrideCursor();
+        if (!confirmSync(plan, cardRoot, merge)) {
+            static_cast<Tab *>(tabs_->currentWidget())->activate(true);
+            return;
+        }
+    }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     SyncResult r = sync.run(merge);
+    History::instance().clear(); // what came from the card is not undone here
     if (r.ok()) {
         s.remove(mergeKey);
     }
@@ -302,6 +531,83 @@ int MainWindow::askMerge(const QStringList &odd, const QString &what)
         return 1;
     }
     return box.clickedButton() == syncBtn ? 0 : -1;
+}
+
+bool MainWindow::confirmSync(const SyncResult &plan, const QString &with, bool merge)
+{
+    if (!plan.changes()) {
+        return true; // nothing to agree to: what it found (or could not read) is said after
+    }
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Before Syncing"));
+    dlg.setObjectName("sync-plan");
+    auto *lay = new QVBoxLayout(&dlg);
+    auto *head = new QLabel(merge ? tr("The first sync with %1 only adds: nothing is deleted.").arg(with)
+                                  : tr("This is what syncing with %1 will do.").arg(with),
+                            &dlg);
+    head->setWordWrap(true);
+    lay->addWidget(head);
+    auto *tree = new QTreeWidget(&dlg);
+    tree->setColumnCount(2);
+    tree->setHeaderLabels({tr("Record"), tr("In")});
+    tree->setRootIsDecorated(true);
+    const QList<QPair<SyncStep::What, QString>> groups = {
+        {SyncStep::DeleteOnCard, tr("Delete on the Almanac (deleted on the PC)")},
+        {SyncStep::DeleteOnPc, tr("Delete on the PC (deleted on the Almanac)")},
+        {SyncStep::KeepBoth, merge ? tr("Different on both: keep both versions") : tr("Changed on both: keep both versions")},
+        {SyncStep::ToCard, tr("Copy to the Almanac")},
+        {SyncStep::ToPc, tr("Copy to the PC")},
+    };
+    for (const auto &g : groups) {
+        QTreeWidgetItem *top = nullptr;
+        int n = 0;
+        for (const SyncStep &st : plan.steps) {
+            if (st.what != g.first) {
+                continue;
+            }
+            if (!top) {
+                top = new QTreeWidgetItem(tree);
+                QFont b = top->font(0);
+                b.setBold(true);
+                top->setFont(0, b);
+                top->setFirstColumnSpanned(true);
+                if (g.first == SyncStep::DeleteOnCard || g.first == SyncStep::DeleteOnPc) {
+                    top->setForeground(0, Theme::errorColor());
+                }
+            }
+            new QTreeWidgetItem(top, {st.title.isEmpty() ? tr("(untitled)") : st.title, st.kind});
+            n++;
+        }
+        if (top) {
+            top->setText(0, QString("%1: %2").arg(g.second).arg(n));
+            top->setExpanded(n <= 50);
+        }
+    }
+    tree->header()->setStretchLastSection(false);
+    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    lay->addWidget(tree, 1);
+    if (!plan.errors.isEmpty()) {
+        auto *bad = new QLabel(tr("Not synced: ") + plan.errors.join("\n"), &dlg);
+        bad->setWordWrap(true);
+        lay->addWidget(bad);
+    }
+    auto *again = new QCheckBox(tr("Show this before every sync"), &dlg);
+    again->setChecked(true);
+    lay->addWidget(again);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    buttons->button(QDialogButtonBox::Ok)->setText(merge ? tr("Merge") : tr("Sync"));
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    lay->addWidget(buttons);
+    dlg.resize(560, 420);
+    if (dlg.exec() != QDialog::Accepted) {
+        return false;
+    }
+    if (!again->isChecked()) {
+        QSettings().setValue("sync/preview", false);
+    }
+    return true;
 }
 
 void MainWindow::showSyncResult(const SyncResult &r, const QString &title, const QString &head)
@@ -361,6 +667,13 @@ void MainWindow::importFiles(QStringList files)
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QStringList lines, problems, details;
     int added = 0, updated = 0, unchanged = 0;
+    QStringList names;
+    for (const QString &f : files) {
+        names << QFileInfo(f).fileName();
+    }
+    auto note = std::make_unique<History::Change>(
+        tr("Import of %1").arg(names.size() == 1 ? names[0] : tr("%1 files").arg(names.size())),
+        QList<Card::Data>{Card::DateBook, Card::Address, Card::ToDo, Card::Memos});
     for (const QString &f : files) {
         transfer::ImportResult r = transfer::importFile(c.root(), f);
         QString name = QFileInfo(f).fileName();
@@ -375,6 +688,7 @@ void MainWindow::importFiles(QStringList files)
             details << "  " + n;
         }
     }
+    note.reset();
     QApplication::restoreOverrideCursor();
     static_cast<Tab *>(tabs_->currentWidget())->activate(true);
     if (added || updated) {
@@ -389,10 +703,10 @@ void MainWindow::importFiles(QStringList files)
     if (lines.isEmpty() && problems.isEmpty()) {
         lines << tr("The files held nothing to import.");
     }
-    statusBar()->showMessage(tr("Imported %n file(s).", nullptr, files.size()));
+    statusBar()->showMessage(counted(int(files.size()), tr("Imported 1 file."), tr("Imported %1 files.")));
     auto *box = new QMessageBox(problems.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
                                 tr("Import"),
-                                tr("Imported %n file(s).", nullptr, files.size()) + "\n\n" + lines.join("\n"),
+                                counted(int(files.size()), tr("Imported 1 file."), tr("Imported %1 files.")) + "\n\n" + lines.join("\n"),
                                 QMessageBox::Ok, this);
     box->setAttribute(Qt::WA_DeleteOnClose);
     if (!problems.isEmpty()) {
@@ -581,8 +895,18 @@ bool MainWindow::syncOverLink(LinkTransport *transport, const QString &deviceKey
         merge = answer == 1;
         progress.show();
     }
+    if (QSettings().value("sync/preview", true).toBool()) {
+        progress.hide();
+        if (!confirmSync(ls.plan(merge), ls.deviceName().isEmpty() ? label : ls.deviceName(), merge)) {
+            ls.finish();
+            client.close();
+            return true;
+        }
+        progress.show();
+    }
     step(tr("Syncing…"));
     SyncResult r = ls.run(merge, step);
+    History::instance().clear();
     ls.finish();
     client.close();
     progress.close();
@@ -686,6 +1010,7 @@ void MainWindow::afterCardChanged(const QString &cardRoot)
 {
     Card &c = Card::instance();
     if (c.isOpen() && QDir(c.root()).canonicalPath() == QDir(cardRoot).canonicalPath()) {
+        History::instance().clear();
         c.useFolder({});
     }
     if (c.isOpen() && lastTab_ >= 0) {

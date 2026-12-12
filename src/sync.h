@@ -18,13 +18,23 @@
 // (firmware/apps/*/*_db.c), so both sides stay files the device reads.
 #pragma once
 
+#include <QList>
 #include <QStringList>
+
+// One thing a sync does (or would do: Sync::plan).
+struct SyncStep {
+    enum What { ToCard, ToPc, DeleteOnCard, DeleteOnPc, KeepBoth };
+    What what;
+    QString kind;  // "Date Book"
+    QString title; // of the record
+};
 
 struct SyncResult {
     int toCard = 0, toPc = 0;        // records copied (new or changed)
     int deletedCard = 0, deletedPc = 0;
     int conflicts = 0;               // records kept twice
     QStringList log;                 // one line per change, for the user
+    QList<SyncStep> steps;           // the same, for a list
     QStringList errors;              // kinds that could not be synced, and why
     bool ok() const
     {
@@ -50,7 +60,10 @@ class Sync
 
     // Syncs memos, contacts, events and to-dos. `merge`: never delete (see above).
     SyncResult run(bool merge);
+    // What run() would do now. Writes nothing on either side.
+    SyncResult plan(bool merge);
 
   private:
+    SyncResult work(bool merge, bool dry);
     QString pc_, card_, baseFile_;
 };

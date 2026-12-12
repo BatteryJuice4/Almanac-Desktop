@@ -1,6 +1,8 @@
 // calendartab.h — Date Book (PDA/datebook.ics).
 #pragma once
 
+#include <QTime>
+
 #include "tab.h"
 
 class QCalendarWidget;
@@ -11,6 +13,8 @@ class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
 class QTimeEdit;
+class AlarmEdit;
+class RepeatEdit;
 
 class CalendarTab : public Tab
 {
@@ -19,6 +23,11 @@ class CalendarTab : public Tab
     explicit CalendarTab(QWidget *parent = nullptr);
     void activate(bool reload) override;
     bool leave() override;
+    void reveal(const QString &id) override;
+    bool edited() const override
+    {
+        return dirty_;
+    }
 
   private:
     void fillDay(int selectEvent = -1);
@@ -27,6 +36,9 @@ class CalendarTab : public Tab
     bool saveCurrent();
     void newEvent();
     void deleteEvent();
+    void separateDate();
+    bool saveFile(const QString &what);
+    void showEnd();
     void markDirty();
 
     QLabel *banner_;
@@ -38,9 +50,13 @@ class CalendarTab : public Tab
     QTimeEdit *start_, *end_;
     QPlainTextEdit *note_;
     QCheckBox *private_;
-    QLabel *repeat_;
-    QPushButton *new_, *save_, *delete_;
+    QLabel *dateLabel_, *endNote_, *zone_;
+    RepeatEdit *repeat_;
+    AlarmEdit *alarm_;
+    QPushButton *new_, *save_, *delete_, *separate_;
+    QTime startWas_; // the end moves along with the start
     int cur_ = -1; // event shown, -1 = a new one
+    int saved_ = -1; // the event saveCurrent() saved
     bool dirty_ = false;
     bool filling_ = false;
 };

@@ -12,6 +12,7 @@ class TodoTab : public Tab
   public:
     explicit TodoTab(QWidget *parent = nullptr);
     void activate(bool reload) override;
+    void reveal(const QString &id) override;
 
   private:
     void fill(const QString &selectId = {});
@@ -19,7 +20,7 @@ class TodoTab : public Tab
     void addItem();
     void deleteItem();
     void purgeDone();
-    bool save();
+    bool save(const QString &what);
 
     QLabel *banner_;
     QTableWidget *table_;

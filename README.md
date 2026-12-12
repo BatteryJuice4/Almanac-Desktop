@@ -7,14 +7,30 @@ reader), or on any folder that holds a `PDA/` folder (a backup, for example).
 ## What it does so far
 
 - **Date Book**: month view (days with events underlined), the selected day's events, and
-  an editor for the description, date, times, note and Private. Repeating events show
-  their rule and can have their text and times changed; their dates and repeat rules are
-  still edited on the device.
+  an editor for the description, date, times, alarm, repeat, note and Private.
+  **Repeat** has what the device has (daily, weekly on chosen days, monthly by date or
+  weekday, yearly; every so many; an end date) and shows the next dates as you choose.
+  A rule from another program that the device can show but not edit is kept as it is
+  until you pick another. Deleting a repeating event asks: this date or every date.
+  **Separate This Date** makes one date an event of its own, to change it without the
+  others.
 - **Address**: list with look-up, every field the device edits, Private, the card's
   stable ID and when it last changed.
 - **To Do**: a table (done, priority, due date, text, private); edit in place, new,
   delete, purge completed items.
 - **Memos**: list by title and an editor; Private.
+
+**Find in everything** (Ctrl+F) looks through events, contacts, to-dos and memos at once, by
+the device's own rules: every word must be there, and case and accents don't matter. Enter or
+a click opens a record, Escape goes back.
+
+**Undo** and **Redo** (Ctrl+Z, Ctrl+Shift+Z) take back any change made since the card was
+opened, deletions and imports too. In a text field Ctrl+Z undoes typing first. If a file was
+changed by something else in the meantime, the app says so and leaves it alone. A sync, a
+restore or opening another card ends what can be undone: after a sync, the changes are on the
+Almanac too.
+
+**View** has a dark look (the default, as in Almanac Studio), a light one, and the system's.
 
 Every change is saved to the card at once, through the same C code as the device
 (`os/firmware/apps/*/*_db.c`, `os/firmware/os/vtext.c`, `os/firmware/os/json.c`), so the files stay exactly what the
@@ -30,6 +46,10 @@ offered a fresh `PDA/` folder), work on it, and use **File ▸ Sync with Card**
 (Ctrl+Shift+S) with the device's card mounted (USB sync, or a card reader). Changes go
 both ways (`src/sync.cpp`):
 
+- Before anything is written, a list shows **what the sync will do**: what is deleted and
+  where, what was changed on both sides, and what is copied each way. Cancel leaves both
+  sides as they are. **File ▸ Show Changes before Syncing** turns the list off and on.
+  (Over Bluetooth the Almanac is read first, then the list is shown.)
 - Records are matched by their stable IDs (contacts and events by UID, to-dos by `"id"`,
   memos by file name). Records without an ID are given one first, on each side.
 - A record changed or added on one side is copied to the other; one deleted on one side

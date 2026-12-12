@@ -53,8 +53,8 @@ target_compile_options(almanac_core PRIVATE -Wall -Wextra -Wno-unused-parameter 
 target_link_libraries(almanac_core PUBLIC m)
 
 # ---- The app ---------------------------------------------------------------------------
-add_executable(almanac-desktop
-    src/main.cpp
+# (a library, so that tests can use the whole window)
+add_library(almanac_ui STATIC
     src/card.cpp
     src/mainwindow.cpp
     src/calendartab.cpp
@@ -72,12 +72,21 @@ add_executable(almanac-desktop
     src/transfer.cpp
     src/storeclient.cpp
     src/storewindow.cpp
+    src/theme.cpp
+    src/repeatedit.cpp
+    src/history.cpp
+    src/finder.cpp
     src/tab.h # header-only QObject: listed so moc sees it
 )
+target_include_directories(almanac_ui PUBLIC src)
+target_compile_options(almanac_ui PRIVATE -Wall -Wextra)
+target_compile_definitions(almanac_ui PRIVATE ALMANAC_DESKTOP_VERSION="${PROJECT_VERSION}")
+target_link_libraries(almanac_ui PUBLIC almanac_core Qt6::Widgets Qt6::Network Qt6::Bluetooth)
+add_executable(almanac-desktop src/main.cpp)
 target_compile_options(almanac-desktop PRIVATE -Wall -Wextra)
 target_compile_definitions(almanac-desktop PRIVATE
     ALMANAC_DESKTOP_VERSION="${PROJECT_VERSION}")
-target_link_libraries(almanac-desktop PRIVATE almanac_core Qt6::Widgets Qt6::Network Qt6::Bluetooth)
+target_link_libraries(almanac-desktop PRIVATE almanac_ui)
 if(APPLE)
     # A real .app (CI bundles Qt into it with macdeployqt), with the Bluetooth usage line
     # macOS requires.
@@ -134,3 +143,9 @@ add_executable(test_transfer tests/test_transfer.cpp src/transfer.cpp src/card.c
 target_include_directories(test_transfer PRIVATE src)
 target_link_libraries(test_transfer PRIVATE almanac_core Qt6::Core)
 add_test(NAME desktop.transfer COMMAND test_transfer ${CMAKE_CURRENT_BINARY_DIR}/test-transfer)
+
+# The window itself: repeats and reminders, undo, search, what a sync will do.
+add_executable(test_window tests/test_window.cpp)
+target_link_libraries(test_window PRIVATE almanac_ui Qt6::Test)
+add_test(NAME desktop.window COMMAND test_window)
+set_tests_properties(desktop.window PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

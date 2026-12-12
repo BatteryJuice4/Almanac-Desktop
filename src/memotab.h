@@ -15,6 +15,11 @@ class MemoTab : public Tab
     explicit MemoTab(QWidget *parent = nullptr);
     void activate(bool reload) override;
     bool leave() override;
+    void reveal(const QString &id) override;
+    bool edited() const override
+    {
+        return dirty_;
+    }
 
   private:
     void fill(const QString &selectName = {});

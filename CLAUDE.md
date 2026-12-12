@@ -58,16 +58,26 @@ nearly full: check free space before installing anything large.
 
 ```
 src/        the app: main window, one tab per data set, card access, sync (records.h: one
-            side of a sync; link.cpp + linksync.cpp: PDA Link over Bluetooth or TCP)
+            side of a sync; link.cpp + linksync.cpp: PDA Link over Bluetooth or TCP);
+            repeatedit (repeat and alarm editors), history (undo, by file contents), finder
+            (search in everything), theme (Studio's palettes: keep the two alike).
+            All but main.cpp is the library almanac_ui, so that tests can use the window
 core/       desktop_hal.c: the device HAL on a PC (clock, random, app heap, logging)
 tests/      test_card (editing), test_sync, test_backup, test_apps (apps and UF2 checks),
-            test_linksync (packets; sync with pda-sim), test_transfer (import/export)
+            test_linksync (packets; sync with pda-sim), test_transfer (import/export),
+            test_window (the window itself: repeats, undo, search, the sync's list;
+            DESKTOP_SHOT_DIR=DIR saves pictures)
+docs/       suggestions.md: ideas that wait for the user's yes
 os/         the Almanac OS repo (submodule, pinned)
 ```
 
 ## Progress (Phase 11 in `os/CLAUDE.md`)
 
-- [x] View and edit a card or folder (2026-11-24; not yet: editing repeats, alarms).
+- [x] View and edit a card or folder (2026-11-24); repeats, alarms, one
+      date of a series (2026-12-12, `src/repeatedit.cpp`).
+- [x] Undo and redo, search in everything, the list of changes before a sync, dark and light
+      looks (2026-12-12). A new kind of change must be saved inside a `History::Change`, and
+      whatever replaces the files in bulk must call `History::clear()`.
 - [x] Two-way sync with the card, keeping both copies on a conflict (2026-11-24).
 - [x] Backup and restore of the card's `PDA/` folder (2026-11-24, `src/backup.cpp`).
 - [x] Install Lua apps (`.pda`) and firmware updates (UF2) (2026-11-24, `src/apps.cpp`,

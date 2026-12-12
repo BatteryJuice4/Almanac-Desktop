@@ -682,7 +682,8 @@ void StoreWindow::updateEntries(const QList<int> &entries, bool ask)
             bytes += client_->apps()[i].app.size;
         }
         if (QMessageBox::question(this, tr("App Store"),
-                                  tr("Update %n app(s) (%1)? Their data is kept.", nullptr, int(entries.size()))
+                                  (entries.size() == 1 ? tr("Update 1 app (%1)? Its data is kept.")
+                                                       : tr("Update %1 apps (%2)? Their data is kept.").arg(entries.size()))
                                       .arg(sizeText(bytes))) != QMessageBox::Yes) {
             return;
         }
@@ -701,7 +702,7 @@ void StoreWindow::nextInQueue()
         QApplication::restoreOverrideCursor();
         readCard();
         fill();
-        status_->setText(tr("%n app(s) updated.", nullptr, queueDone_));
+        status_->setText(queueDone_ == 1 ? tr("1 app updated.") : tr("%1 apps updated.").arg(queueDone_));
         if (!queueFailed_.isEmpty()) {
             QMessageBox::warning(this, tr("App Store"),
                                  tr("Some apps weren't updated:") + "\n\n" + queueFailed_.join("\n"));
