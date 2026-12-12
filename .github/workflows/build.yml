@@ -55,6 +55,9 @@ jobs:
         run: ctest --test-dir build --output-on-failure
         env:
           QT_QPA_PLATFORM: offscreen
+      - name: What the store test says (Qt's tests print nothing here by themselves)
+        if: failure()
+        run: QT_QPA_PLATFORM=offscreen ./build/test_store -o said.txt,txt; cat said.txt
       - name: Gather the app and its Qt libraries
         if: always()
         run: |
