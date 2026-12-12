@@ -289,6 +289,13 @@ int main(int argc, char **argv)
         s_os = QString::fromLocal8Bit(argv[2]);
     }
     TestStore t;
-    return QTest::qExec(&t, 1, argv);
+    // through a file: on Windows Qt's tests write nothing where ctest can see it
+    const QString said = s_work + "-said.txt";
+    const int failed = QTest::qExec(&t, {"test_store", "-o", said + ",txt"});
+    QFile f(said);
+    if (f.open(QIODevice::ReadOnly)) {
+        fputs(f.readAll().constData(), stdout);
+    }
+    return failed;
 }
 #include "test_store.moc"
