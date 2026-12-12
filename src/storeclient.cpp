@@ -18,6 +18,7 @@
 #include "apps.h"
 
 extern "C" {
+#include "os/pkg.h"
 #include "os/store.h"
 }
 
@@ -324,9 +325,13 @@ void StoreClient::fetchIcon(int i)
     const store_app_t a = apps_[i].app;
     QString url = sources_[apps_[i].source].url + "icons/" + QString::fromUtf8(a.id) + ".pbm";
     get(url, kIconMax, [this, i, a](const QByteArray &body, const QString &error) {
-        QImage img;
-        if (error.isEmpty() && sameSum(body, a.icon_sha256) && img.loadFromData(body, "PBM")) {
-            emit iconReady(i, img);
+        // read by the device's code: Qt before 6.5 or so can't read digits with no spaces between
+        uint8_t bits[PKG_ICON * PKG_ICON / 8];
+        if (error.isEmpty() && sameSum(body, a.icon_sha256) &&
+            pkg_icon_from_pbm(reinterpret_cast<const uint8_t *>(body.constData()), int(body.size()), bits)) {
+            QImage img(bits, PKG_ICON, PKG_ICON, PKG_ICON / 8, QImage::Format_Mono);
+            img.setColorTable({qRgb(255, 255, 255), qRgb(0, 0, 0)}); // 1 is black
+            emit iconReady(i, img.copy());
         }
     });
 }

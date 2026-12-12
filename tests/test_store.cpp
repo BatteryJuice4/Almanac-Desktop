@@ -125,7 +125,10 @@ class TestStore : public QObject
         QSignalSpy icon(&c, &StoreClient::iconReady);
         c.fetchIcon(tiles);
         QVERIFY(icon.wait(5000));
-        QVERIFY(!icon[0][1].value<QImage>().isNull());
+        const QImage tile = icon[0][1].value<QImage>(); // 24 x 24 in the middle of 32 x 32
+        QCOMPARE(tile.size(), QSize(32, 32));
+        QCOMPARE(tile.pixel(4, 4), qRgb(255, 255, 255));
+        QCOMPARE(tile.pixel(5, 5), qRgb(0, 0, 0));
 
         // installed with the device's code; it came from this source
         QSignalSpy inst(&c, &StoreClient::installed);
