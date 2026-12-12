@@ -26,6 +26,7 @@
 #include "card.h"
 
 extern "C" {
+#include "os/part.h"
 #include "os/store_idx.h"
 }
 
@@ -576,6 +577,21 @@ void StoreWindow::drawPage()
     }
     if (a.needs & STORE_NEEDS_TRACKS) {
         needs << tr("your GPS tracks");
+    }
+    QStringList parts, optional;
+    for (int f = 1; f < PDA_FEAT_COUNT; f++) {
+        if (a.parts & HAL_FEAT(f)) {
+            const char *hint = part_module_hint(f);
+            parts << (hint ? tr("%1 (built in, or %2)").arg(part_title(f), hint) : QString(part_title(f)));
+        } else if (a.parts_opt & HAL_FEAT(f)) {
+            optional << part_title(f);
+        }
+    }
+    if (!parts.isEmpty()) {
+        text += tr("Needs: %1").arg(parts.join(", ")) + "  \n";
+    }
+    if (!optional.isEmpty()) {
+        text += tr("Can use: %1").arg(optional.join(", ")) + "  \n";
     }
     text += tr("Permissions: %1").arg(needs.isEmpty() ? tr("none") : needs.join(", ") + tr(" (the device asks you first)")) + "  \n";
     if (!have.isEmpty()) {
