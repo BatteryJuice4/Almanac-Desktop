@@ -60,6 +60,7 @@ jobs:
         run: |
           mkdir -p dist
           cp build/almanac-desktop.exe dist/ || exit 0
+          cp LICENSE EXCEPTIONS.md dist/
           windeployqt6 --no-translations dist/almanac-desktop.exe || true
           ldd dist/almanac-desktop.exe | grep -i ucrt64 | awk '{print $3}' | xargs -r cp -t dist/
       - uses: actions/upload-artifact@v4

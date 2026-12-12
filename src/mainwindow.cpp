@@ -127,7 +127,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
                            tr("<b>Almanac Desktop</b> %1<br>The companion app for the Almanac "
                               "handheld: view and edit its date book, contacts, to-do list "
                               "and memos on a card or in a folder.<br><br>Built with Qt %2 "
-                              "(LGPLv3).")
+                              "(LGPLv3).<br>Copyright (c) 2026 Ray3. Free software under the "
+                              "GNU GPL, version 3 or later, with no warranty.")
                                .arg(ALMANAC_DESKTOP_VERSION, qVersion()));
     });
 

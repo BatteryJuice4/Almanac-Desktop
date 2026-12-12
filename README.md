@@ -205,3 +205,12 @@ SmartScreen and macOS Gatekeeper warn on first start: on a Mac, right-click ▸ 
 `os` submodule is the private Almanac repo, fetched with the `OS_REPO_TOKEN` secret (a
 read-only token for it). Qt is LGPLv3 and linked dynamically; see
 `os/docs/third-party.md` and `os/docs/licensing.md`.
+
+## Licence
+
+GNU GPL version 3 or later ([LICENSE](LICENSE)): you may use, change, share and sell it, and who
+passes on a changed version shares its source under the same licence. [EXCEPTIONS.md](EXCEPTIONS.md)
+adds two permissions: it may be linked with the Pico's Bluetooth and Wi-Fi libraries, and
+**apps and plugins you make with it may have any licence**, also closed or paid ones.
+Contributions come under the same terms.
+Qt is used under the LGPL version 3.
