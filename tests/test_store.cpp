@@ -138,12 +138,14 @@ class TestStore : public QObject
         QFile m(card + "/PDA/apps/tiles.pda/manifest.json");
         QVERIFY(m.open(QIODevice::ReadOnly));
         QVERIFY(m.readAll().contains("\"version\": \"1.0\""));
+        m.close(); // Windows moves no folder with an open file in it
         QVERIFY(!QFile::exists(card + "/PDA/.cache/store/download.pda"));
         // where it came from: on the card, where the device's Store reads it
         QCOMPARE(Apps::origin(card, "tiles"), web.url());
         QFile og(card + "/PDA/apps/.origins.json");
         QVERIFY(og.open(QIODevice::ReadOnly));
         QVERIFY(og.readAll().contains(("\"tiles\": \"" + web.url() + "\"").toUtf8()));
+        og.close();
         QList<AppPackage> on = Apps::installed(card);
         QCOMPARE(on.size(), 1);
         QVERIFY(!c.isUpdate(tiles, on[0].version, Apps::origin(card, "tiles")));
