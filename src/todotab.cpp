@@ -73,9 +73,12 @@ void TodoTab::fill(const QString &selectId)
     }
     int n = ok ? todo_db_count() : 0;
     table_->setRowCount(n);
-    int selectRow = -1;
+    int selectRow = -1, hidden = 0;
+    const bool hide = hidesPrivate();
     for (int i = 0; i < n; i++) {
         const todo_t *t = todo_db_get(i);
+        table_->setRowHidden(i, hide && t->priv); // (rows are the items' numbers)
+        hidden += hide && t->priv;
         auto check = [&](bool on) {
             auto *it = new QTableWidgetItem;
             it->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
@@ -95,7 +98,7 @@ void TodoTab::fill(const QString &selectId)
                 table_->item(i, c)->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
             }
         }
-        if (!selectId.isEmpty() && selectId == QString::fromUtf8(t->id)) {
+        if (!selectId.isEmpty() && selectId == QString::fromUtf8(t->id) && !(hide && t->priv)) {
             selectRow = i;
         }
     }
@@ -107,7 +110,7 @@ void TodoTab::fill(const QString &selectId)
         table_->scrollToItem(table_->item(selectRow, COL_TEXT));
     }
     filling_ = false;
-    emit status(counted(n, tr("1 to-do"), tr("%1 to-dos")));
+    emit status(withHidden(counted(n - hidden, tr("1 to-do"), tr("%1 to-dos")), hidden));
 }
 
 bool TodoTab::save(const QString &what)
@@ -198,7 +201,9 @@ void TodoTab::deleteItem()
 {
     QList<int> rows;
     for (const auto &r : table_->selectionModel()->selectedRows()) {
-        rows << r.row();
+        if (!table_->isRowHidden(r.row())) { // Select All takes hidden ones too
+            rows << r.row();
+        }
     }
     if (rows.isEmpty() || Card::instance().use(Card::ToDo) < 0) {
         return;
@@ -220,11 +225,17 @@ void TodoTab::purgeDone()
     if (Card::instance().use(Card::ToDo) < 0) {
         return;
     }
-    if (QMessageBox::question(this, tr("To Do"), tr("Delete all completed items?")) !=
-        QMessageBox::Yes) {
+    const bool hide = hidesPrivate(); // what isn't shown isn't deleted
+    if (QMessageBox::question(this, tr("To Do"), hide ? tr("Delete all completed items shown? Private ones stay.")
+                                                      : tr("Delete all completed items?")) != QMessageBox::Yes) {
         return;
     }
-    todo_db_purge_done();
+    for (int i = todo_db_count() - 1; i >= 0; i--) {
+        const todo_t *t = todo_db_get(i);
+        if (t->done && !(hide && t->priv)) {
+            todo_db_remove(i);
+        }
+    }
     save(tr("Purge Done"));
     fill();
 }

@@ -10,6 +10,7 @@ extern "C" {
 #include "os/find.h"
 }
 
+#include "tab.h"
 #include "theme.h"
 
 static QString u8(const char *s)
@@ -22,9 +23,13 @@ void Finder::load()
     Card &c = Card::instance();
     all_.clear();
     const QLocale loc;
+    const bool hide = hidesPrivate();
     if (c.use(Card::DateBook, true) >= 0) {
         for (int i = 0; i < dbk_db_count(); i++) {
             dbk_event_t e = *dbk_db_get(i);
+            if (hide && e.flags & DBK_F_PRIVATE) {
+                continue;
+            }
             dbk_to_local(&e);
             int32_t day = e.day;
             if (e.freq != DBK_NONE || (e.flags & DBK_F_CUSTOM)) { // its next date, or its last
@@ -42,6 +47,9 @@ void Finder::load()
         char name[160];
         for (int pos = 0; pos < addr_db_count(); pos++) {
             const int i = addr_db_sorted(pos);
+            if (hide && addr_db_private(i)) {
+                continue;
+            }
             addr_db_name(i, name, sizeof(name));
             QStringList fields{u8(name)};
             for (int f = 0; f < ADDR_EDIT_FIELDS; f++) {
@@ -53,6 +61,9 @@ void Finder::load()
     if (c.use(Card::ToDo, true) >= 0) {
         for (int i = 0; i < todo_db_count(); i++) {
             const todo_t *t = todo_db_get(i);
+            if (hide && t->priv) {
+                continue;
+            }
             all_ << Record{{Card::ToDo, u8(t->id), u8(t->text), t->done ? QObject::tr("done") : QString()},
                            u8(t->text)};
         }
@@ -60,6 +71,9 @@ void Finder::load()
     if (c.use(Card::Memos, true) >= 0) {
         static char buf[MEMO_TEXT_MAX];
         for (int i = 0; i < memo_db_count(); i++) {
+            if (hide && memo_db_private(i)) {
+                continue;
+            }
             const int n = memo_db_read(i, buf, sizeof(buf));
             if (n < 0 && n != HAL_FS_ENOSPC) {
                 continue;

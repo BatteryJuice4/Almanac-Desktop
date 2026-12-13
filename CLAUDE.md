@@ -78,6 +78,8 @@ os/         the Almanac OS repo (submodule, pinned)
 - [x] Undo and redo, search in everything, the list of changes before a sync, dark and light
       looks (2026-12-12). A new kind of change must be saved inside a `History::Change`, and
       whatever replaces the files in bulk must call `History::clear()`.
+- [x] View ▸ Hide Private Records, no password (user, 2026-12-12; `hidesPrivate()` in `src/tab.h`).
+      A new list or bulk delete must ask it: what isn't shown isn't deleted.
 - [x] Two-way sync with the card, keeping both copies on a conflict (2026-11-24).
 - [x] Backup and restore of the card's `PDA/` folder (2026-11-24, `src/backup.cpp`).
 - [x] Install Lua apps (`.pda`) and firmware updates (UF2) (2026-11-24, `src/apps.cpp`,

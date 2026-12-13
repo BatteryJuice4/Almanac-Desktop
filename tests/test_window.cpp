@@ -13,6 +13,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
+#include <QStatusBar>
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -412,6 +413,81 @@ class TestWindow : public QObject
         QTest::keyClick(field, Qt::Key_Escape);
         QVERIFY(tabs->isVisible());
         QVERIFY(!child<QLineEdit>(w, "event-summary")->text().isEmpty());
+    }
+
+    // View ▸ Hide Private Records: out of every list and the search, never deleted or changed.
+    void hidesPrivate()
+    {
+        put(card_ + "/PDA/datebook.ics",
+            calendar({"UID:a\nDTSTART:20261212T090000\nDTEND:20261212T100000\nSUMMARY:Secret plan\nCLASS:PRIVATE",
+                      "UID:b\nDTSTART:20261212T110000\nDTEND:20261212T120000\nSUMMARY:Open day",
+                      "UID:c\nDTSTART:20261213T110000\nDTEND:20261213T120000\nSUMMARY:Secret lunch\nCLASS:PRIVATE"}));
+        put(card_ + "/PDA/contacts.vcf",
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:c1\r\nN:Lind;Eva;;;\r\nFN:Eva Lind\r\nCLASS:PRIVATE\r\nEND:VCARD\r\n"
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:c2\r\nN:Moe;Tor;;;\r\nFN:Tor Moe\r\nEND:VCARD\r\n");
+        put(card_ + "/PDA/todo.json", "[{\"id\":\"t1\",\"text\":\"Secret gift\",\"priority\":1,\"done\":true,\"private\":true},"
+                                      "{\"id\":\"t2\",\"text\":\"Post letter\",\"priority\":2,\"done\":true}]");
+        MainWindow w;
+        openDay(w, QDate(2026, 12, 12));
+        auto *tabs = w.findChild<QTabWidget *>();
+        auto *hide = child<QAction>(w, "hide-private");
+        const auto lists = [&](int tab) { // what the tab's list shows
+            tabs->setCurrentIndex(tab);
+            QStringList out;
+            if (auto *t = tabs->widget(tab)->findChild<QTableWidget *>()) {
+                for (int r = 0; r < t->rowCount(); r++) {
+                    if (!t->isRowHidden(r)) {
+                        out << t->item(r, 3)->text();
+                    }
+                }
+                return out.join('|');
+            }
+            for (auto *l : tabs->widget(tab)->findChildren<QListWidget *>()) {
+                for (int r = 0; r < l->count(); r++) {
+                    if (!l->item(r)->isHidden()) {
+                        out << l->item(r)->text();
+                    }
+                }
+            }
+            return out.join('|');
+        };
+        QVERIFY(lists(0).contains("Secret plan"));
+        const auto busy = [&](int day) {
+            return child<QCalendarWidget>(w, "calendar")->dateTextFormat(QDate(2026, 12, day)).fontUnderline();
+        };
+        QVERIFY(busy(13));
+        hide->trigger();
+        QVERIFY(!lists(0).contains("Secret") && lists(0).contains("Open day"));
+        QCOMPARE(child<QLineEdit>(w, "event-summary")->text(), QString("Open day"));
+        QVERIFY(busy(12) && !busy(13));
+        QVERIFY(w.statusBar()->currentMessage().contains("2 private"));
+        QCOMPARE(lists(1).count("Eva"), 0);
+        QVERIFY(lists(1).contains("Moe"));
+        QCOMPARE(lists(2), QString("Post letter"));
+        w.findEverywhere("secret");
+        auto *found = child<QListWidget>(w, "found");
+        QCOMPARE(found->count(), 0);
+        hide->trigger(); // also while searching
+        QVERIFY(found->count() > 0);
+        hide->trigger();
+        QCOMPARE(found->count(), 0);
+        w.findEverywhere("");
+        // deleting takes only what is shown, also with everything selected
+        auto *table = tabs->widget(2)->findChild<QTableWidget *>();
+        tabs->setCurrentIndex(2);
+        table->selectAll();
+        then([](QDialog *d) { qobject_cast<QMessageBox *>(d)->button(QMessageBox::Yes)->click(); });
+        for (QPushButton *b : tabs->widget(2)->findChildren<QPushButton *>()) {
+            if (b->text().remove('&').startsWith("Delete")) {
+                b->click();
+                break;
+            }
+        }
+        const QByteArray left = get(card_ + "/PDA/todo.json");
+        QVERIFY(left.contains("Secret gift") && !left.contains("Post letter"));
+        hide->trigger();
+        QCOMPARE(lists(2), QString("Secret gift"));
+        QVERIFY(ics().contains("Secret plan"));
     }
 
     void syncSaysWhatItWillDo()

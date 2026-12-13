@@ -1,7 +1,9 @@
 # Suggestions waiting for a decision
 
 Ideas for Almanac Desktop that came up while working, which need the user's yes first: they
-are big, cost money, reach the network, or change a file format. **Nothing here is built.** The
+are big, cost money, reach the network, or change a file format. **Nothing here is built.** The user went over the list on
+2026-12-12 (the OS's `docs/decisions.md`): downloads, the week view, and books, sketches and photos
+are agreed and come in that order; the rest is for later. The
 OS's and Studio's are in those repositories' own `docs/suggestions.md`.
 
 ## 1. Downloads people can install (2026-12-12)
@@ -52,14 +54,3 @@ servers; the PC could do the same for people without Wi-Fi set up on the Almanac
 **Needs your yes for:** network access with the user's passwords (kept in the system's
 keyring), and Google, which needs a registered app and their review.
 **My advice:** not now. The device can do it already; see if anyone asks.
-
-## 6. Private records hidden here too (2026-12-12)
-
-The device asks for a password before it shows private records. This app always shows them,
-with only a Private box to say so. It could hide them until the device's password is typed.
-
-**Needs your yes for:** where the password check comes from: it is in the device's internal
-flash, not on the card, so this would be a password of the app's own. The card's files are
-readable text either way, so this keeps out a glance, not a thief.
-**My advice:** a plain **View ▸ Hide Private Records** without a password, which is honest about
-what it does.

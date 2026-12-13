@@ -212,6 +212,29 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
         looks->addAction(a);
         connect(a, &QAction::triggered, this, [k] { Theme::choose(k); });
     }
+    view->addSeparator();
+    auto *hideAct = view->addAction(tr("&Hide Private Records"));
+    hideAct->setObjectName("hide-private");
+    hideAct->setCheckable(true);
+    hideAct->setChecked(hidesPrivate());
+    hideAct->setStatusTip(tr("Lists and Find leave them out. No password: it only keeps out a glance, the card's "
+                             "files can be read as they are."));
+    connect(hideAct, &QAction::toggled, this, [this, hideAct](bool on) {
+        // what is being edited is saved first, as it may be about to go out of sight
+        if (Card::instance().isOpen() && !finder_ && !static_cast<Tab *>(tabs_->currentWidget())->leave()) {
+            QSignalBlocker quiet(hideAct);
+            hideAct->setChecked(!on);
+            return;
+        }
+        QSettings().setValue("view/hidePrivate", on);
+        if (finder_) {
+            delete finder_; // it was filled by the old choice
+            finder_ = nullptr;
+            search();
+        } else {
+            reload();
+        }
+    });
     menuBar()->addMenu(tr("&Help"))->addAction(about);
     QToolBar *tb = addToolBar(tr("Main"));
     tb->setObjectName("main");

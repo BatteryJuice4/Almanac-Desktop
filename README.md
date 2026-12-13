@@ -30,7 +30,9 @@ changed by something else in the meantime, the app says so and leaves it alone. 
 restore or opening another card ends what can be undone: after a sync, the changes are on the
 Almanac too.
 
-**View** has a dark look (the default, as in Almanac Studio), a light one, and the system's.
+**View** has a dark look (the default, as in Almanac Studio), a light one, and the system's. **Hide
+Private Records** there leaves them out of the lists and of Find. It asks for no password: it only
+keeps out a glance, as the card's files are plain text.
 
 Every change is saved to the card at once, through the same C code as the device
 (`os/firmware/apps/*/*_db.c`, `os/firmware/os/vtext.c`, `os/firmware/os/json.c`), so the files stay exactly what the

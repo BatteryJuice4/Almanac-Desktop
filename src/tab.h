@@ -2,12 +2,24 @@
 #pragma once
 
 #include <QLabel>
+#include <QSettings>
 #include <QWidget>
 
 // "1 memo", "12 memos": `many` holds %1.
 inline QString counted(int n, const QString &one, const QString &many)
 {
     return n == 1 ? one : many.arg(n);
+}
+
+// View ▸ Hide Private Records (user, 2026-12-12): lists and the search leave them out. No
+// password: the files on the card are plain text, so this only keeps out a glance.
+inline bool hidesPrivate()
+{
+    return QSettings().value("view/hidePrivate", false).toBool();
+}
+inline QString withHidden(const QString &counted, int hidden)
+{
+    return hidden ? QObject::tr("%1, %2 private ones hidden").arg(counted).arg(hidden) : counted;
 }
 
 class Tab : public QWidget

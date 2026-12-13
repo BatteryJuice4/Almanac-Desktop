@@ -253,7 +253,11 @@ void CalendarTab::activate(bool reload)
     }
     markMonth();
     fillDay(reload ? -1 : cur_);
-    emit status(counted(qMax(n, 0), tr("1 event"), tr("%1 events")));
+    int hidden = 0;
+    for (int i = 0; hidesPrivate() && i < n; i++) {
+        hidden += (dbk_db_get(i)->flags & DBK_F_PRIVATE) != 0;
+    }
+    emit status(withHidden(counted(qMax(n, 0) - hidden, tr("1 event"), tr("%1 events")), hidden));
 }
 
 bool CalendarTab::leave()
@@ -271,10 +275,15 @@ void CalendarTab::markMonth()
     busy.setFontWeight(QFont::Bold);
     busy.setFontUnderline(true);
     QDate first(cal_->yearShown(), cal_->monthShown(), 1);
-    int16_t idx[1];
+    static int16_t idx[kDayMax];
+    const bool hide = hidesPrivate();
     for (QDate d = first.addDays(-7); d < first.addMonths(1).addDays(14); d = d.addDays(1)) {
-        if (dbk_db_day(toDays(d), idx, nullptr, 1) > 0) {
-            cal_->setDateTextFormat(d, busy);
+        const int n = dbk_db_day(toDays(d), idx, nullptr, hide ? kDayMax : 1);
+        for (int i = 0; i < n; i++) {
+            if (!hide || !(dbk_db_get(idx[i])->flags & DBK_F_PRIVATE)) {
+                cal_->setDateTextFormat(d, busy);
+                break;
+            }
         }
     }
 }
@@ -287,8 +296,12 @@ void CalendarTab::fillDay(int selectEvent)
     static int16_t idx[kDayMax], start[kDayMax];
     int n = ok ? dbk_db_day(toDays(cal_->selectedDate()), idx, start, kDayMax) : 0;
     QListWidgetItem *sel = nullptr;
+    const bool hide = hidesPrivate();
     for (int i = 0; i < n; i++) {
         const dbk_event_t *e = dbk_db_get(idx[i]);
+        if (hide && e->flags & DBK_F_PRIVATE) {
+            continue;
+        }
         QString when = start[i] == DBK_UNTIMED ? QStringLiteral("—") : minutes(start[i]);
         QString text = QString::fromUtf8(dbk_db_text(idx[i], DBK_T_SUMMARY));
         if (isRepeating(*e)) {
@@ -296,7 +309,7 @@ void CalendarTab::fillDay(int selectEvent)
         }
         auto *it = new QListWidgetItem(when + QStringLiteral("   ") + text, day_);
         it->setData(Qt::UserRole, (int)idx[i]);
-        if (idx[i] == selectEvent || (!sel && i == 0)) {
+        if (idx[i] == selectEvent || !sel) {
             sel = it;
         }
     }

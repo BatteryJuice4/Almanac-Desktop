@@ -99,15 +99,23 @@ void MemoTab::fill(const QString &selectName)
     list_->clear();
     bool ok = Card::instance().current() == Card::Memos;
     int n = ok ? memo_db_count() : 0;
-    int sel = n ? 0 : -1;
+    int sel = -1, first = -1, hidden = 0;
+    const bool hide = hidesPrivate();
     for (int i = 0; i < n; i++) {
         QString title = QString::fromUtf8(memo_db_title(i));
         auto *it = new QListWidgetItem(title.isEmpty() ? tr("(untitled)") : title, list_);
         it->setToolTip(QString::fromUtf8(memo_db_name(i)));
+        if (hide && memo_db_private(i)) { // (rows are the memos' numbers: hidden, not left out)
+            it->setHidden(true);
+            hidden++;
+            continue;
+        }
+        first = first < 0 ? i : first;
         if (selectName == QString::fromUtf8(memo_db_name(i))) {
             sel = i;
         }
     }
+    sel = sel < 0 ? first : sel;
     if (n >= MEMO_MAX) {
         setBanner(banner_,
                   tr("Only the first %1 memos are shown (the device's limit).").arg(MEMO_MAX));
@@ -116,7 +124,7 @@ void MemoTab::fill(const QString &selectName)
     filling_ = false;
     show(sel);
     new_->setEnabled(ok);
-    emit status(counted(n, tr("1 memo"), tr("%1 memos")));
+    emit status(withHidden(counted(n - hidden, tr("1 memo"), tr("%1 memos")), hidden));
 }
 
 void MemoTab::show(int i)

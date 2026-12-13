@@ -153,8 +153,14 @@ void ContactsTab::fill(const QString &selectUid)
     int n = ok ? addr_db_count() : 0;
     QListWidgetItem *sel = nullptr;
     char name[160];
+    const bool hide = hidesPrivate();
+    int hidden = 0;
     for (int pos = 0; pos < n; pos++) {
         int rec = addr_db_sorted(pos);
+        if (hide && addr_db_private(rec)) {
+            hidden++;
+            continue;
+        }
         addr_db_name(rec, name, sizeof(name));
         auto *it = new QListWidgetItem(name[0] ? QString::fromUtf8(name) : tr("(no name)"), list_);
         it->setData(Qt::UserRole, rec);
@@ -171,7 +177,7 @@ void ContactsTab::fill(const QString &selectUid)
     search_->setText(search_->text()); // re-apply the filter
     emit search_->textChanged(search_->text());
     new_->setEnabled(writable);
-    emit status(counted(n, tr("1 contact"), tr("%1 contacts")));
+    emit status(withHidden(counted(n - hidden, tr("1 contact"), tr("%1 contacts")), hidden));
 }
 
 void ContactsTab::show(int rec)
