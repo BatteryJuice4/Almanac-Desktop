@@ -1,6 +1,7 @@
 // Almanac Desktop — the companion app for the Almanac handheld (CLAUDE.md, Phase 11).
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QIcon>
 #include <QSettings>
 #include <QTabWidget>
 #include <QTimer>
@@ -16,6 +17,8 @@ int main(int argc, char **argv)
     QApplication::setApplicationName("Almanac Desktop");
     QApplication::setOrganizationName("Almanac");
     QApplication::setApplicationVersion(ALMANAC_DESKTOP_VERSION);
+    QApplication::setWindowIcon(QIcon(":/icon.png"));
+    QGuiApplication::setDesktopFileName("almanac-desktop"); // Wayland finds the icon by it
 
     QCommandLineParser args;
     args.setApplicationDescription(

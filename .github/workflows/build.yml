@@ -3,8 +3,13 @@ name: build
 # Linux, Windows and macOS: build Almanac Desktop and run its tests.
 # The os submodule is the private Almanac repo: OS_REPO_TOKEN (a token that can read it)
 # lets the checkout fetch it.
+# Every run keeps what people download (packaging/), and starts it once. A tag such as v0.2.0
+# also puts them on a *draft* release, which somebody looks at and publishes by hand.
 
 on: [push, pull_request]
+
+permissions:
+  contents: read
 
 jobs:
   linux:
@@ -21,12 +26,24 @@ jobs:
         run: >
           sudo apt-get update && sudo apt-get install -y cmake ninja-build
           qt6-base-dev qt6-connectivity-dev libgl-dev
+          xvfb libxcb-cursor0 libxkbcommon-x11-0 desktop-file-utils
       - name: Build
-        run: cmake -S . -B build -G Ninja && cmake --build build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
       - name: Tests
         run: ctest --test-dir build --output-on-failure
         env:
           QT_QPA_PLATFORM: offscreen
+      - name: Package
+        run: packaging/appimage.sh build dist
+      - name: The package starts
+        run: |
+          APPIMAGE_EXTRACT_AND_RUN=1 timeout 120 xvfb-run -a dist/*.AppImage --screenshot shot.png
+          file shot.png | grep PNG
+      - uses: actions/upload-artifact@v4
+        with:
+          name: almanac-desktop-linux
+          path: dist/
+          if-no-files-found: error
 
   windows:
     runs-on: windows-2022
@@ -49,26 +66,33 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-qt6-base
             mingw-w64-ucrt-x86_64-qt6-connectivity
+            mingw-w64-ucrt-x86_64-nsis zip
       - name: Build
-        run: cmake -S . -B build -G Ninja && cmake --build build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
       - name: Tests
         run: ctest --test-dir build --output-on-failure
         env:
           QT_QPA_PLATFORM: offscreen
-      - name: Gather the app and its Qt libraries
-        if: always()
+      - name: Package
+        run: packaging/windows.sh build dist
+      - name: It installs, starts without MSYS2, and goes away again
+        shell: pwsh
         run: |
-          mkdir -p dist
-          cp build/almanac-desktop.exe dist/ || exit 0
-          cp LICENSE EXCEPTIONS.md dist/
-          windeployqt6 --no-translations dist/almanac-desktop.exe || true
-          ldd dist/almanac-desktop.exe | grep -i ucrt64 | awk '{print $3}' | xargs -r cp -t dist/
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $dir = "$env:LOCALAPPDATA\Programs\Almanac Desktop"
+          $p = Start-Process (Get-Item dist\*-setup.exe) /S -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the installer said $($p.ExitCode)" }
+          $p = Start-Process "$dir\almanac-desktop.exe" "--screenshot $PWD\shot.png" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "it did not finish" }
+          if (-not (Test-Path shot.png)) { throw "no window, exit code $($p.ExitCode)" }
+          Start-Process "$dir\uninstall.exe" /S -Wait
+          for ($i = 0; (Test-Path $dir) -and $i -lt 30; $i++) { Start-Sleep 1 }
+          if (Test-Path $dir) { throw "the folder is still there" }
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: almanac-desktop-windows
           path: dist/
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   macos:
     runs-on: macos-latest
@@ -83,20 +107,45 @@ jobs:
       - name: Install deps
         run: brew install qt ninja
       - name: Build
-        run: cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$(brew --prefix qt)" && cmake --build build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt)" && cmake --build build
       - name: Tests
         run: ctest --test-dir build --output-on-failure
         env:
           QT_QPA_PLATFORM: offscreen
-      - name: Bundle Qt into the app
-        if: always()
+      - name: Package
+        run: packaging/macos.sh build dist
+      - name: The packaged app starts without Homebrew's Qt
         run: |
-          [ -d "build/Almanac Desktop.app" ] || exit 0
-          "$(brew --prefix qt)/bin/macdeployqt" "build/Almanac Desktop.app" -dmg
-          mkdir -p dist && mv "build/Almanac Desktop.dmg" dist/
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg dist/*.dmg
+          cp -R "/tmp/dmg/Almanac Desktop.app" /tmp/ && hdiutil detach /tmp/dmg
+          find "/tmp/Almanac Desktop.app" -type f -perm +111 -exec otool -L {} + |
+            grep -E '^\s+(/opt/homebrew|/usr/local)' && { echo "still uses Homebrew"; exit 1; }
+          "/tmp/Almanac Desktop.app/Contents/MacOS/Almanac Desktop" --screenshot "$PWD/shot.png" &
+          for i in $(seq 60); do [ -s shot.png ] && break; sleep 1; done
+          file shot.png | grep PNG
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: almanac-desktop-macos
           path: dist/
-          if-no-files-found: ignore
+          if-no-files-found: error
+
+  release: # a tag: the three systems' files on a draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the version in CMakeLists.txt
+        run: grep -qF "project(almanac_desktop VERSION ${GITHUB_REF_NAME#v} " CMakeLists.txt
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum Almanac* > SHA256SUMS && cat SHA256SUMS
+      - run: >
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag
+          --title "Almanac Desktop ${GITHUB_REF_NAME#v}" --notes-file packaging/release.md
+        env:
+          GH_TOKEN: ${{ github.token }}

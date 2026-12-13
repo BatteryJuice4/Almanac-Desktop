@@ -219,14 +219,31 @@ trying OS changes before they are committed).
 - Limits are the device's: 2,000 memos of up to 16 KB, 1,000 to-dos; the contact and
   event limits are about four times the device's.
 
-**Windows and macOS** are built and tested by GitHub Actions on every push
-(`.github/workflows/build.yml`; Windows with MSYS2's MinGW and Qt, macOS with Homebrew's
-Qt). Each run keeps the Windows app with its Qt libraries (a folder to unzip; run
-`almanac-desktop.exe`) and the macOS app as `Almanac Desktop.dmg`, both unsigned (Windows
-SmartScreen and macOS Gatekeeper warn on first start: on a Mac, right-click ▸ Open). The
-`os` submodule is the private Almanac repo, fetched with the `OS_REPO_TOKEN` secret (a
-read-only token for it). Qt is LGPLv3 and linked dynamically; see
-`os/docs/third-party.md` and `os/docs/licensing.md`.
+## Downloads and releases
+
+GitHub Actions (`.github/workflows/build.yml`) builds and tests the app on Linux, Windows and
+macOS at every push, makes what people download, and starts each once. The scripts are in
+`packaging/`:
+
+| System | Made by | What |
+|---|---|---|
+| Linux | `appimage.sh` | an AppImage, on Ubuntu 24.04: for systems of 2024 or later, x86-64 |
+| Windows | `windows.sh`, `windows.nsi` | an installer (one user, no administrator) and a folder to unzip; MSYS2's MinGW and Qt |
+| macOS | `macos.sh` | a disk image, Apple silicon, Homebrew's Qt |
+
+Each has the licence texts in a `licenses` folder (`packaging/notices.sh`): ours, Qt's, and those of
+the code built in. None is signed by a known developer, so Windows and macOS warn at the first
+start (`packaging/release.md`, the release page's text, says what to do).
+
+**To make a release:** raise the version in `CMakeLists.txt`, commit, push, and wait for green;
+then `git tag v0.2.0 && git push origin v0.2.0`. The three systems' files and their checksums
+go on a **draft** release, which nobody sees until it is published by hand on GitHub.
+
+After changing `assets/icon.svg`, run `tools/mkicons.py`.
+
+The `os` submodule is the private Almanac repo, fetched with the `OS_REPO_TOKEN` secret (a
+read-only token for it). Qt is LGPLv3 and linked dynamically; see `os/docs/third-party.md` and
+`os/docs/licensing.md`.
 
 ## Licence
 

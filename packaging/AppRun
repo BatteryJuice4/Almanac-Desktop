@@ -1,0 +1,4 @@
+#!/bin/sh
+# Starts the app by its own name: Qt looks for its plugins beside it, and newer versions don't
+# follow the link linuxdeploy would start it by.
+exec "$(dirname "$(readlink -f "$0")")/usr/bin/almanac-desktop" "$@"

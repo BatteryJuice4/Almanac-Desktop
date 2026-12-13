@@ -67,6 +67,8 @@ tests/      test_card (editing), test_sync, test_backup, test_apps (apps and UF2
             test_linksync (packets; sync with pda-sim), test_transfer (import/export),
             test_window (the window itself: repeats, undo, search, the sync's list;
             DESKTOP_SHOT_DIR=DIR saves pictures)
+packaging/  what people download: AppImage, Windows installer and zip, macOS disk image (README
+            "Downloads and releases"); assets/: the icon (tools/mkicons.py makes its files)
 docs/       suggestions.md: ideas that wait for the user's yes
 os/         the Almanac OS repo (submodule, pinned)
 ```
@@ -92,3 +94,6 @@ os/         the Almanac OS repo (submodule, pinned)
       (github.com/BatteryJuice4/Almanac-Desktop, public; `os` fetched with the
       `OS_REPO_TOKEN` secret), tests pass on all three; artifacts: Windows folder with Qt,
       macOS `.dmg`, unsigned. Not yet run by a person on Windows or a Mac.
+- [ ] Downloads (user, 2026-12-12): `packaging/`, made and started by every CI run; a `v*` tag puts
+      them on a draft release. The AppImage was made and started on this PC. No release yet: the
+      OS repo is private, and who gets the app under the GPL must be able to get all its source.

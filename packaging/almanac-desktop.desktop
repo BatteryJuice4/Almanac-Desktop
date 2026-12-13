@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Almanac Desktop
+Comment=Calendar, contacts, to-dos and memos of an Almanac handheld
+Exec=almanac-desktop
+Icon=almanac-desktop
+Categories=Office;Calendar;ContactManagement;
+Terminal=false

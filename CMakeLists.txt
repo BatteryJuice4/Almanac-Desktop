@@ -11,6 +11,7 @@ set(CMAKE_C_EXTENSIONS ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug)
@@ -82,12 +83,20 @@ target_include_directories(almanac_ui PUBLIC src)
 target_compile_options(almanac_ui PRIVATE -Wall -Wextra)
 target_compile_definitions(almanac_ui PRIVATE ALMANAC_DESKTOP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(almanac_ui PUBLIC almanac_core Qt6::Widgets Qt6::Network Qt6::Bluetooth)
-add_executable(almanac-desktop src/main.cpp)
+add_executable(almanac-desktop src/main.cpp assets/icons.qrc)
+if(WIN32) # no console window beside the app; its icon and version in Explorer
+    enable_language(RC)
+    configure_file(packaging/app.rc.in ${CMAKE_CURRENT_BINARY_DIR}/app.rc @ONLY)
+    target_sources(almanac-desktop PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/app.rc)
+    set_target_properties(almanac-desktop PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
 target_compile_options(almanac-desktop PRIVATE -Wall -Wextra)
 target_compile_definitions(almanac-desktop PRIVATE
     ALMANAC_DESKTOP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(almanac-desktop PRIVATE almanac_ui)
 if(APPLE)
+    target_sources(almanac-desktop PRIVATE assets/icon.icns)
+    set_source_files_properties(assets/icon.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     # A real .app (CI bundles Qt into it with macdeployqt), with the Bluetooth usage line
     # macOS requires.
     set_target_properties(almanac-desktop PROPERTIES
@@ -96,6 +105,7 @@ if(APPLE)
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist.in
         MACOSX_BUNDLE_GUI_IDENTIFIER org.almanac.desktop
         MACOSX_BUNDLE_BUNDLE_NAME "Almanac Desktop"
+        MACOSX_BUNDLE_ICON_FILE icon.icns
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
 endif()

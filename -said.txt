@@ -1,7 +1,0 @@
-********* Start testing of TestStore *********
-Config: Using QtTest library 6.12.0, Qt 6.12.0 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 16.2.1 20260810), omarchy 4.0.0.r7907.g4bf10ed
-FAIL!  : TestStore::initTestCase() '!s_work.isEmpty()' returned FALSE. (usage: test_store WORKDIR OS_DIR)
-   Loc: [/run/media/rayd/Laptop-Backup/Projects/Almanac-Desktop/tests/test_store.cpp(70)]
-PASS   : TestStore::cleanupTestCase()
-Totals: 1 passed, 1 failed, 0 skipped, 0 blacklisted, 0ms
-********* Finished testing of TestStore *********
