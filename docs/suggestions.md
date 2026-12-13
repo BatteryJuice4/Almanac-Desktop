@@ -54,3 +54,26 @@ servers; the PC could do the same for people without Wi-Fi set up on the Almanac
 **Needs your yes for:** network access with the user's passwords (kept in the system's
 keyring), and Google, which needs a registered app and their review.
 **My advice:** not now. The device can do it already; see if anyone asks.
+
+## 6. Clean up contacts (2026-12-13)
+
+Importing from Google and Outlook makes doubles. A window that shows likely pairs (the same phone
+number, e-mail or name), side by side, with Join and Keep Both; a backup is made first.
+
+**Needs your yes for:** nothing but the time. **My advice:** yes, after the week view.
+
+## 7. Print (2026-12-13)
+
+A month, a week, a list of contacts or a to-do list on paper or as PDF. Qt can do both without a
+new library.
+
+**Needs your yes for:** nothing but the time. **My advice:** yes, with the week view, which is
+most of the work.
+
+## 8. What changed, day by day (2026-12-13)
+
+Backups are whole folders. A list of what each backup changed ("Dentist moved to Friday"), and
+taking back a single record instead of the whole card.
+
+**Needs your yes for:** nothing but the time. **My advice:** later, together with the device's own
+trash and backups (the OS's suggestions 5 and 6).
