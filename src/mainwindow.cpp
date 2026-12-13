@@ -41,6 +41,7 @@
 #include <memory>
 
 #include "backup.h"
+#include "cleanup.h"
 #include "devicepicker.h"
 #include "finder.h"
 #include "history.h"
@@ -212,6 +213,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     edit->addAction(redoAct_);
     edit->addSeparator();
     edit->addAction(findAct);
+    edit->addSeparator();
+    cleanAct_ = edit->addAction(tr("&Clean Up Contacts…"), this, &MainWindow::cleanUpContacts);
+    cleanAct_->setToolTip(tr("Find contacts that are there twice, and join them"));
+    cleanAct_->setEnabled(false);
     QMenu *view = menuBar()->addMenu(tr("&View"));
     auto *looks = new QActionGroup(this);
     for (Theme::Kind k : {Theme::Dark, Theme::Light, Theme::System}) {
@@ -296,6 +301,21 @@ void MainWindow::print()
     PrintDialog d(tab == 1 ? Printout::Contacts : tab == 2 ? Printout::Todos : Printout::Week, cal->day(), this);
     d.exec();
     static_cast<Tab *>(tabs_->currentWidget())->activate(false); // the printout read other records
+}
+
+static BackupInfo backUpWithProgress(QWidget *parent, const QString &cardRoot, const QString &folder);
+
+void MainWindow::cleanUpContacts()
+{
+    if (!Card::instance().isOpen() || !leaveTab()) {
+        return;
+    }
+    CleanupDialog d([this] { return !backUpWithProgress(this, Card::instance().root(), backupFolder()).path.isEmpty(); }, this);
+    d.exec();
+    static_cast<Tab *>(tabs_->currentWidget())->activate(true);
+    if (d.joined()) {
+        statusBar()->showMessage(counted(d.joined(), tr("1 contact joined."), tr("%1 contacts joined.")));
+    }
 }
 
 // ---- Undo --------------------------------------------------------------------------------
@@ -464,6 +484,7 @@ bool MainWindow::openCard(const QString &folder, bool ask)
     importAct_->setEnabled(true);
     exportAct_->setEnabled(true);
     printAct_->setEnabled(true);
+    cleanAct_->setEnabled(true);
     find_->setEnabled(true);
     lastTab_ = tabs_->currentIndex();
     static_cast<Tab *>(tabs_->currentWidget())->activate(true);

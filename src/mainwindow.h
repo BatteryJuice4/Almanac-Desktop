@@ -53,6 +53,7 @@ class MainWindow : public QMainWindow
   private:
     void chooseCard();
     void print();
+    void cleanUpContacts();
     void reload();
     void tabChanged(int index);
     bool leaveTab();
@@ -76,6 +77,7 @@ class MainWindow : public QMainWindow
     QAction *importAct_;
     QAction *exportAct_;
     QAction *printAct_;
+    QAction *cleanAct_;
     QAction *undoAct_, *redoAct_;
     QStackedWidget *center_;
     QLineEdit *find_;

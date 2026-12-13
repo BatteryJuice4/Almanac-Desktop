@@ -61,6 +61,8 @@ add_library(almanac_ui STATIC
     src/calendartab.cpp
     src/weekview.cpp
     src/printout.cpp
+    src/cleanup.cpp
+    src/doubles.cpp
     src/contactstab.cpp
     src/todotab.cpp
     src/memotab.cpp

@@ -29,6 +29,7 @@
 #include "finder.h"
 #include "history.h"
 #include "mainwindow.h"
+#include "cleanup.h"
 #include "printout.h"
 #include "repeatedit.h"
 #include "sync.h"
@@ -604,6 +605,90 @@ class TestWindow : public QObject
         QString why;
         PrintDialog d(Printout::Week, QDate(2026, 12, 9));
         QVERIFY(!d.savePdf("/no/such/folder/x.pdf", &why) && !why.isEmpty());
+    }
+
+    // Contacts that are there twice: found, joined with nothing lost, kept apart for good.
+    void cleansUpContacts()
+    {
+        const auto vcard = [](const char *uid, const char *lines) {
+            return QByteArray("BEGIN:VCARD\nVERSION:3.0\n") + (*uid ? "UID:" + QByteArray(uid) + "\n" : "") + lines + "\nEND:VCARD\n";
+        };
+        QByteArray was = vcard("a", "N:Berg;Ann;;;\nFN:Ann Berg\nTEL;TYPE=CELL:+1 555 010 1234\nNOTE:Met in Oslo") +
+                         vcard("b", "N:Berg;Änn;;;\nFN:Änn Berg\nTEL;TYPE=CELL:(555) 010-1234\nTEL;TYPE=WORK:555-010-9999\n"
+                                    "EMAIL:ann@mail.example\nEMAIL:ann.old@mail.example\nBDAY:1990-05-21\n"
+                                    "PHOTO;ENCODING=b:AAAA\n BBBB\nitem1.URL:https://ann.example\nitem1.X-ABLabel:Home page\n"
+                                    "ADR;TYPE=HOME:;;1 Main St;Oslo;;0150;\nADR;TYPE=WORK:;;9 Dock Rd;Bergen;;5003;") +
+                         vcard("c", "N:Moe;Tor;;;\nFN:Tor Moe\nTEL;TYPE=HOME:555 010 7777") +
+                         vcard("d", "N:Moe;Liv;;;\nFN:Liv Moe\nTEL;TYPE=HOME:555 010 7777") +
+                         vcard("", "N:Ek;Per;;;\nFN:Per Ek\nEMAIL:per@mail.example") +
+                         vcard("", "N:;;;;\nFN:\nORG:Ek Boats\nEMAIL:PER@mail.example") +
+                         vcard("g", "N:Ny;Ida;;;\nFN:Ida Ny\nTEL;TYPE=WORK:555 010 4000");
+        was.replace("\n", "\r\n");
+        put(card_ + "/PDA/contacts.vcf", was);
+        const QString backups = tmp_.path() + "/backups";
+        QSettings().setValue("backup/folder", backups);
+        MainWindow w;
+        openDay(w, QDate(2026, 12, 12));
+        w.findChild<QTabWidget *>()->setCurrentIndex(1);
+        QStringList seen;
+        const auto title = [](QDialog *d) { return d->findChild<QLabel *>("cleanup-title")->text(); };
+        then([&](QDialog *d) {
+            seen << title(d);
+            auto *t = d->findChild<QTableWidget *>("cleanup-table");
+            shot(*d, "cleanup");
+            seen << t->item(ADDR_MOBILE, 2)->text() << t->item(ADDR_WORK, 2)->text() << t->item(ADDR_NOTE, 2)->text()
+                 << t->item(ADDR_BDAY, 2)->text();
+            t->item(ADDR_TITLE, 2)->setText("Captain");
+            d->findChild<QPushButton *>("cleanup-join")->click();
+            seen << title(d);
+            d->findChild<QPushButton *>("cleanup-join")->click(); // Per Ek and his company, by the e-mail
+            seen << title(d);
+            d->findChild<QPushButton *>("cleanup-keep")->click(); // Tor and Liv live together
+            seen << title(d);
+            d->accept();
+        });
+        QAction *clean = action(w, "Clean Up Contacts");
+        clean->trigger();
+        QCOMPARE(seen, (QStringList{"1 of 3 likely doubles", "(555) 010-1234", "555-010-9999", "Met in Oslo", "5/21/1990",
+                                    "1 of 2 likely doubles", "One likely double", "Done: no more doubles."}));
+        const QByteArray now = get(card_ + "/PDA/contacts.vcf");
+        QCOMPARE(now.count("BEGIN:VCARD"), 5);
+        for (const char *kept : {"UID:b\r\n", "TITLE:Captain", "NOTE:Met in Oslo", "EMAIL:ann.old@mail.example", "PHOTO;ENCODING=b:AAAA",
+                                 "item1.URL:https://ann.example", "9 Dock Rd", "1 Main St", "ORG:Ek Boats", "BDAY:1990-05-21"}) {
+            QVERIFY2(now.contains(kept), kept + now);
+        }
+        QVERIFY(!now.contains("UID:a\r\n"));
+        QVERIFY2(now.contains("UID:c\r\n") && now.contains("UID:d\r\n"), now.constData());
+        // one backup, and each join can be undone
+        QCOMPARE(QDir(backups).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 1);
+        QAction *undo = action(w, "Undo");
+        undo->trigger();
+        undo->trigger();
+        QCOMPARE(get(card_ + "/PDA/contacts.vcf"), was);
+        // the pair that was kept stays so; the other way round the photo moves over
+        put(card_ + "/PDA/contacts.vcf", QByteArray(was).replace("TITLE", "X").replace("NOTE:Met in Oslo",
+            "TITLE:Mate\r\nORG:Dock\r\nEMAIL:new@mail.example\r\nADR:;;2 Hill St;Oslo;;;Norway\r\nNOTE:Met in Oslo\r\nTEL;TYPE=WORK:555 010 5555\r\nTEL;TYPE=HOME:555 010 6666"));
+        seen.clear();
+        then([&](QDialog *d) {
+            seen << title(d);
+            auto *t = d->findChild<QTableWidget *>("cleanup-table");
+            seen << t->item(ADDR_NOTE, 2)->text() << t->item(ADDR_OTHER, 2)->text();
+            d->findChild<QCheckBox *>("cleanup-backup")->setChecked(false);
+            d->findChild<QPushButton *>("cleanup-join")->click();
+            d->accept();
+        });
+        clean->trigger();
+        QCOMPARE(seen, (QStringList{"1 of 2 likely doubles", "Met in Oslo\nann@mail.example\n1 Main St, Oslo, 0150", "555-010-9999"}));
+        const QByteArray second = get(card_ + "/PDA/contacts.vcf");
+        const QByteArray ann = second.mid(second.indexOf("UID:a\r\n"));
+        const QByteArray card = ann.left(ann.indexOf("END:VCARD"));
+        for (const char *kept : {"PHOTO;ENCODING=b:AAAA\r\n BBBB\r\n", "jitem1.URL:https://ann.example\r\njitem1.X-ABLabel:Home page\r\n",
+                                 "9 Dock Rd", "EMAIL:ann.old@mail.example", "2 Hill St"}) {
+            QVERIFY2(card.contains(kept), kept + card);
+        }
+        QVERIFY(!second.contains("UID:b\r\n"));
+        QCOMPARE(QDir(backups).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 1);
+        QVERIFY(w.findChild<QTabWidget *>()->currentWidget()->findChild<QListWidget *>()->count() == 6);
     }
 
     // View ▸ Hide Private Records: out of every list and the search, never deleted or changed.
