@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QProcess>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
@@ -24,11 +25,13 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QTreeWidget>
 #include <functional>
 
 #include "finder.h"
 #include "history.h"
 #include "mainwindow.h"
+#include "backup.h"
 #include "cleanup.h"
 #include "printout.h"
 #include "repeatedit.h"
@@ -689,6 +692,102 @@ class TestWindow : public QObject
         QVERIFY(!second.contains("UID:b\r\n"));
         QCOMPARE(QDir(backups).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 1);
         QVERIFY(w.findChild<QTabWidget *>()->currentWidget()->findChild<QListWidget *>()->count() == 6);
+    }
+
+    // What changed between backups, this program's and the device's own, and taking one back.
+    void whatChanged()
+    {
+        const QString pda = card_ + "/PDA";
+        const QString backups = tmp_.path() + "/backups2";
+        QSettings().setValue("backup/folder", backups);
+        QDir(pda + "/memos").removeRecursively();
+        QDir().mkpath(pda + "/memos");
+        put(pda + "/memos/0001.md", "Shopping\neggs\n");
+        put(pda + "/contacts.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Ek;Per;;;\r\nFN:Per Ek\r\nEND:VCARD\r\n"
+                                   "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:t\r\nN:Moe;Tor;;;\r\nFN:Tor Moe\r\nTEL;TYPE=HOME:1\r\nEND:VCARD\r\n");
+        const QByteArray dentist = "UID:d\nDTSTART:20261217T100000\nDTEND:20261217T110000\nSUMMARY:Dentist";
+        put(pda + "/datebook.ics", calendar({dentist, "UID:f\nDTSTART:20261220T100000\nDTEND:20261220T110000\nSUMMARY:Fair"}));
+        put(pda + "/todo.json", "[{\"id\":\"t1\",\"text\":\"Post letter\",\"priority\":2,\"done\":false}]");
+        // the device's own backup of the night before, made by its own code
+        QDir(pda + "/backup").removeRecursively();
+        QProcess zip;
+        zip.setWorkingDirectory(pda);
+        QDir().mkpath(pda + "/backup");
+        zip.start("python3", {"-c", "import zipfile,os\nz=zipfile.ZipFile('backup/2026-01-02.zip','w')\n"
+                                    "[z.write(f) for f in ['contacts.vcf','datebook.ics','todo.json','memos/0001.md']]\n"
+                                    "z.writestr('settings.json','{}')\nz.writestr('../evil.md','x')\nz.writestr('memos/../../evil.md','x')\nz.close()"});
+        if (!zip.waitForFinished() || zip.exitCode() != 0) {
+            QSKIP("no python3 to make the ZIP file");
+        }
+        const QByteArray zipWas = get(pda + "/backup/2026-01-02.zip");
+        // a day later: the dentist moved, a memo changed, a to-do came
+        put(pda + "/datebook.ics", calendar({"UID:d\nDTSTAMP:20260103T000000Z\nDTSTART:20261218T140000\nDTEND:20261218T150000\nSUMMARY:Dentist",
+                                             "UID:f\nDTSTART:20261220T100000\nDTEND:20261220T110000\nSUMMARY:Fair\nDTSTAMP:20260103T000000Z"}));
+        put(pda + "/memos/0001.md", "Shopping\neggs and milk\n");
+        put(pda + "/todo.json", "[{\"id\":\"t1\",\"text\":\"Post letter\",\"priority\":2,\"done\":false,\"changed\":\"2026-01-03T00:00:00Z\"},"
+                                "{\"id\":\"t2\",\"text\":\"Buy stamps\",\"priority\":2,\"done\":false}]");
+        QString why;
+        QVERIFY2(!Backup::create(card_, backups, &why).path.isEmpty(), qPrintable(why));
+        // and since then Tor went
+        put(pda + "/contacts.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Ek;Per;;;\r\nFN:Per Ek\r\nEND:VCARD\r\n");
+
+        MainWindow w;
+        openDay(w, QDate(2026, 12, 18));
+        const auto rows = [](QDialog *d) {
+            QStringList out;
+            const auto *t = d->findChild<QTreeWidget *>("change-list");
+            for (int i = 0; i < t->topLevelItemCount(); i++) {
+                for (int j = 0; j < t->topLevelItem(i)->childCount(); j++) {
+                    const QTreeWidgetItem *it = t->topLevelItem(i)->child(j);
+                    out << t->topLevelItem(i)->text(0) + "/" + it->text(0) + "/" + it->text(1);
+                }
+            }
+            return out;
+        };
+        const auto pick = [](QDialog *d, int kind, int row) {
+            auto *t = d->findChild<QTreeWidget *>("change-list");
+            t->setCurrentItem(t->topLevelItem(kind)->child(row));
+            auto *b = d->findChild<QPushButton *>("change-back");
+            const bool can = b->isEnabled();
+            b->click();
+            return can;
+        };
+        QStringList first, second, after;
+        bool ok[3] = {};
+        then([&](QDialog *d) {
+            auto *days = d->findChild<QListWidget *>("change-days");
+            QCOMPARE(days->count(), 2);
+            first = rows(d);
+            ok[0] = pick(d, 0, 0); // Tor comes back: nothing is left of that day
+            QCOMPARE(days->count(), 1);
+            second = rows(d);
+            shot(*d, "changes");
+            ok[1] = pick(d, 0, 0); // the dentist is on Thursday again
+            ok[2] = pick(d, 1, 0); // and the stamps go
+            days->setCurrentRow(0);
+            after = rows(d);
+            d->reject();
+        });
+        action(w, "What Changed")->trigger();
+        QCOMPARE(first, (QStringList{"Address/Moe, Tor/Deleted"}));
+        QVERIFY2(second.size() == 3, qPrintable(second.join(" ## ")));
+        QVERIFY2(second[0].startsWith("Date Book/Dentist/When: Thu 17 Dec") && second[0].contains("→ Fri 18 Dec"),
+                 qPrintable(second[0]));
+        QCOMPARE(second[1], QString("To Do/Buy stamps/New"));
+        QCOMPARE(second[2], QString("Memos/Shopping/Line 2: eggs → eggs and milk"));
+        QVERIFY(ok[0] && ok[1] && ok[2]);
+        QVERIFY(get(pda + "/contacts.vcf").contains("UID:t\r\n"));
+        QVERIFY(ics().contains("DTSTART:20261217T100000") && !ics().contains("20261218T14"));
+        QVERIFY(!get(pda + "/todo.json").contains("stamps"));
+        QCOMPARE(get(pda + "/backup/2026-01-02.zip"), zipWas);
+        QVERIFY(!QFile::exists(tmp_.path() + "/evil.md") && !QFile::exists(card_ + "/evil.md"));
+        // three steps, back again
+        for (int i = 0; i < 3; i++) {
+            action(w, "Undo")->trigger();
+        }
+        QVERIFY(ics().contains("DTSTART:20261218T140000") && get(pda + "/todo.json").contains("stamps"));
+        QVERIFY(!get(pda + "/contacts.vcf").contains("UID:t\r\n"));
+        QDir(pda + "/backup").removeRecursively();
     }
 
     // View ▸ Hide Private Records: out of every list and the search, never deleted or changed.

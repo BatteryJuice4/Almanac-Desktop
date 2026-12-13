@@ -41,6 +41,7 @@
 #include <memory>
 
 #include "backup.h"
+#include "changes.h"
 #include "cleanup.h"
 #include "devicepicker.h"
 #include "finder.h"
@@ -185,6 +186,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addSeparator();
     file->addAction(backupAct);
     file->addAction(restoreAct);
+    changesAct_ = file->addAction(tr("&What Changed…"), this, &MainWindow::whatChanged);
+    changesAct_->setToolTip(tr("What changed from one backup to the next, and taking back a single record"));
+    changesAct_->setEnabled(false);
     file->addAction(folderAct);
     file->addSeparator();
     file->addAction(appsAct);
@@ -304,6 +308,34 @@ void MainWindow::print()
 }
 
 static BackupInfo backUpWithProgress(QWidget *parent, const QString &cardRoot, const QString &folder);
+
+void MainWindow::whatChanged()
+{
+    if (!Card::instance().isOpen() || !leaveTab()) {
+        return;
+    }
+    const QString root = Card::instance().root();
+    QProgressDialog prog(tr("Comparing the backups…"), tr("Cancel"), 0, 100, this);
+    prog.setWindowModality(Qt::WindowModal);
+    prog.setMinimumDuration(500);
+    QString why;
+    const QList<Moment> moments = Changes::read(
+        root, backupFolder(),
+        [&](int n, int total) {
+            prog.setValue(n * 100 / total);
+            QApplication::processEvents();
+            return !prog.wasCanceled();
+        },
+        &why);
+    prog.reset();
+    if (!moments.isEmpty()) {
+        ChangesDialog d(root, moments, this);
+        d.exec();
+    } else if (!why.isEmpty()) {
+        QMessageBox::warning(this, tr("What Changed"), why);
+    }
+    static_cast<Tab *>(tabs_->currentWidget())->activate(true);
+}
 
 void MainWindow::cleanUpContacts()
 {
@@ -485,6 +517,7 @@ bool MainWindow::openCard(const QString &folder, bool ask)
     exportAct_->setEnabled(true);
     printAct_->setEnabled(true);
     cleanAct_->setEnabled(true);
+    changesAct_->setEnabled(true);
     find_->setEnabled(true);
     lastTab_ = tabs_->currentIndex();
     static_cast<Tab *>(tabs_->currentWidget())->activate(true);
