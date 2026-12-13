@@ -241,8 +241,7 @@ go on a **draft** release, which nobody sees until it is published by hand on Gi
 
 After changing `assets/icon.svg`, run `tools/mkicons.py`.
 
-The `os` submodule is the private Almanac repo, fetched with the `OS_REPO_TOKEN` secret (a
-read-only token for it). Qt is LGPLv3 and linked dynamically; see `os/docs/third-party.md` and
+Qt is LGPLv3 and linked dynamically; see `os/docs/third-party.md` and
 `os/docs/licensing.md`.
 
 ## Licence

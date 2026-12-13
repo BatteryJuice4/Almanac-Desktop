@@ -15,6 +15,7 @@ more() { find "$dir" -name '*.exe' -o -name '*.dll' | while read -r f; do ldd "$
     awk '$3 ~ /^\/ucrt64\// {print $3}' | sort -u; }
 more | while read -r f; do cp -n "$f" "$dir/"; done
 packaging/notices.sh "$dir/licenses" "$(qmake6 -query QT_VERSION)"
+cp packaging/ICU.txt "$dir/licenses/" # (MSYS2's package has none)
 # The licence of every MSYS2 package a library came from.
 find "$dir" -name '*.dll' -printf '%f\n' | sort -u | while read -r f; do
     find /ucrt64/bin /ucrt64/share/qt6 -name "$f" | head -1
