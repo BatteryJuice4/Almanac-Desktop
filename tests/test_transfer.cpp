@@ -112,7 +112,7 @@ static const char kTbTasks[] =
     "BEGIN:VCALENDAR\r\nPRODID:-//Mozilla.org/NONSGML Mozilla Calendar V1.1//EN\r\nVERSION:2.0\r\n"
     "BEGIN:VTODO\r\nCREATED:20261120T100000Z\r\nLAST-MODIFIED:20261121T100000Z\r\n"
     "DTSTAMP:20261121T100000Z\r\nUID:3b1f-task-1\r\nSUMMARY:Renew passport\r\nPRIORITY:1\r\n"
-    "DUE;VALUE=DATE:20261215\r\nEND:VTODO\r\n"
+    "DUE;VALUE=DATE:20261215\r\nRRULE:FREQ=MONTHLY;INTERVAL=2\r\nEND:VTODO\r\n"
     "BEGIN:VTODO\r\nDTSTAMP:20261121T100000Z\r\nUID:3b1f-task-2\r\nSUMMARY:Call the bank\r\n"
     "STATUS:COMPLETED\r\nCOMPLETED:20261122T090000Z\r\nCLASS:PRIVATE\r\nPRIORITY:9\r\nEND:VTODO\r\n"
     "END:VCALENDAR\r\n";
@@ -281,6 +281,7 @@ int main(int argc, char **argv)
     CHECK(csv.contains("\"Met at the museum, 2026.\nLikes chess.\""));
     CHECK_EQ(csv.count("\r\n"), 6);
     QByteArray todo = slurp(out + "/Almanac To Do.ics");
+    CHECK_EQ(todo.count("RRULE:FREQ=MONTHLY;INTERVAL=2\r\n"), 1); /* it came in, and goes out */
     CHECK(todo.contains("SUMMARY:Renew passport\r\n") && todo.contains("CLASS:PRIVATE\r\n"));
     CHECK(QFile::exists(out + "/Almanac Memos/Ideas.txt"));
 

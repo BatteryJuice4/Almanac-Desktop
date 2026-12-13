@@ -13,11 +13,20 @@ reader), or on any folder that holds a `PDA/` folder (a backup, for example).
   A rule from another program that the device can show but not edit is kept as it is
   until you pick another. Deleting a repeating event asks: this date or every date.
   **Separate This Date** makes one date an event of its own, to change it without the
-  others.
+  others. **Week** shows the hours down the side: drag an event to move it, or its lower edge
+  to end it later, and double-click an empty place for a new one. A repeating event asks
+  whether one date or all of them move. All-day events, birthdays and to-dos that are due
+  stand at the top.
 - **Address**: list with look-up, every field the device edits, Private, the card's
-  stable ID and when it last changed.
+  stable ID and when it last changed. Birthdays show up in the Date Book.
+  **Edit ▸ Clean Up Contacts** finds contacts that are probably there twice (the same name,
+  phone number or e-mail) and shows each pair side by side: **Join** makes one card of them,
+  **Keep Both** never shows that pair again. The card is backed up before the first change.
+  What finds no field goes into the note, and what the Almanac keeps without showing it (a
+  photo, a second address) moves along.
 - **To Do**: a table (done, priority, due date, text, private); edit in place, new,
-  delete, purge completed items.
+  delete, purge completed items. Double-click **Repeat** to make one come back; ticked off, it
+  goes on to its next date, as on the device.
 - **Memos**: list by title and an editor; Private.
 
 **Find in everything** (Ctrl+F) looks through events, contacts, to-dos and memos at once, by
@@ -29,6 +38,9 @@ opened, deletions and imports too. In a text field Ctrl+Z undoes typing first. I
 changed by something else in the meantime, the app says so and leaves it alone. A sync, a
 restore or opening another card ends what can be undone: after a sync, the changes are on the
 Almanac too.
+
+**File ▸ Print** puts a week (a planner page with room to write), a month, the to-dos left to do
+or the contacts on paper, or saves them as a PDF.
 
 **View** has a dark look (the default, as in Almanac Studio), a light one, and the system's. **Hide
 Private Records** there leaves them out of the lists and of Find. It asks for no password: it only
@@ -125,6 +137,10 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
   restore is refused if that fails. The copy goes to `PDA.restoring` on the card and is
   swapped in only once it is complete, so a full card, a cancel or a pulled cable leaves
   the card as it was. Files outside `PDA/` are not touched.
+- **File ▸ What Changed** goes through the backups, these and the ones the Almanac makes on its
+  card at night (`PDA/backup/`), and lists what each one changed: "Dentist. When: Thu 17 Dec
+  10:00 → Fri 18 Dec 14:00". **Take Back** makes a single record what it was before. The backups
+  themselves are only read.
 - After a restore, the next sync with that card is a merge (nothing is deleted), since
   the card is now older than the last sync.
 

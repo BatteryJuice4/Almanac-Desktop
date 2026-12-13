@@ -60,7 +60,10 @@ nearly full: check free space before installing anything large.
 src/        the app: main window, one tab per data set, card access, sync (records.h: one
             side of a sync; link.cpp + linksync.cpp: PDA Link over Bluetooth or TCP);
             repeatedit (repeat and alarm editors), history (undo, by file contents), finder
-            (search in everything), theme (Studio's palettes: keep the two alike).
+            (search in everything), weekview (the week with its hours; calendartab saves what
+            it asks for), printout (pages drawn in points, for paper, PDF and preview),
+            doubles + cleanup (contacts that are there twice), changes (what changed between
+            backups; they are read from a scratch copy, never in place), theme (Studio's palettes: keep the two alike).
             All but main.cpp is the library almanac_ui, so that tests can use the window
 core/       desktop_hal.c: the device HAL on a PC (clock, random, app heap, logging)
 tests/      test_card (editing), test_sync, test_backup, test_apps (apps and UF2 checks),
@@ -82,6 +85,8 @@ os/         the Almanac OS repo (submodule, pinned)
       whatever replaces the files in bulk must call `History::clear()`.
 - [x] View ▸ Hide Private Records, no password (user, 2026-12-12; `hidesPrivate()` in `src/tab.h`).
       A new list or bulk delete must ask it: what isn't shown isn't deleted.
+- [x] A week with hours, printing, contact clean-up, what changed between backups, birthdays and
+      repeating to-dos (2026-12-13, the user's yes to all the ideas of that day).
 - [x] Two-way sync with the card, keeping both copies on a conflict (2026-11-24).
 - [x] Backup and restore of the card's `PDA/` folder (2026-11-24, `src/backup.cpp`).
 - [x] Install Lua apps (`.pda`) and firmware updates (UF2) (2026-11-24, `src/apps.cpp`,

@@ -749,6 +749,14 @@ void importCalendar(const QString &root, const QByteArray &text, ImportResult *r
         QDate d = QDate::fromString(QString::fromUtf8(due.left(8)), "yyyyMMdd");
         t.due = d.isValid() ? toDays(d) : TODO_NO_DUE;
         t.priv = isPrivate(lines);
+        const QByteArray rule = firstValue(lines, "RRULE").trimmed();
+        if (!rule.isEmpty() && t.due != TODO_NO_DUE && !t.done) {
+            if (rule.size() < int(sizeof(t.repeat))) {
+                memcpy(t.repeat, rule.constData(), size_t(rule.size()));
+            } else {
+                res->notes << QObject::tr("\"%1\" repeats by a rule too long for the device.").arg(summary.left(40));
+            }
+        }
         QByteArray uid = firstValue(lines, "UID").trimmed();
         Incoming r;
         r.hasUid = true;
@@ -1017,6 +1025,9 @@ QStringList exportTo(const QString &pcRoot, const QString &dir, const ExportOpti
                 cal += "PRIORITY:" + QByteArray::number(t->priority * 2 - 1) + "\r\n";
                 if (t->due != TODO_NO_DUE) {
                     cal += "DUE;VALUE=DATE:" + fromDays(t->due).toString("yyyyMMdd").toUtf8() + "\r\n";
+                    if (t->repeat[0]) {
+                        cal += "RRULE:" + QByteArray(t->repeat) + "\r\n";
+                    }
                 }
                 cal += t->done ? "STATUS:COMPLETED\r\n" : "STATUS:NEEDS-ACTION\r\n";
                 if (t->priv) {
