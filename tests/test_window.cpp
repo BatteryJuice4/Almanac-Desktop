@@ -29,6 +29,7 @@
 #include "finder.h"
 #include "history.h"
 #include "mainwindow.h"
+#include "printout.h"
 #include "repeatedit.h"
 #include "sync.h"
 #include "theme.h"
@@ -564,6 +565,45 @@ class TestWindow : public QObject
         QCOMPARE(week->first(), WeekView::weekOf(QDate(2026, 12, 16)));
         child<QToolButton>(w, "show-day")->click();
         QVERIFY(!week->isVisible() && child<QListWidget>(w, "day")->isVisible());
+    }
+
+    void prints()
+    {
+        QByteArray people;
+        for (int i = 0; i < 80; i++) {
+            people += "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:p" + QByteArray::number(i) + "\r\nN:Person" +
+                      QByteArray::number(100 + i) + ";Ann;;;\r\nFN:Ann\r\nTEL;TYPE=CELL:555-0" + QByteArray::number(100 + i) +
+                      "\r\nEMAIL:ann@mail.example\r\nEND:VCARD\r\n";
+        }
+        put(card_ + "/PDA/contacts.vcf", people);
+        MainWindow w;
+        openDay(w, QDate(2026, 12, 12));
+        const int events = child<QListWidget>(w, "day")->count();
+        QVERIFY(events > 0);
+        const QString file = tmp_.path() + "/out.pdf";
+        QString seen;
+        then([&](QDialog *d) {
+            auto *p = qobject_cast<PrintDialog *>(d);
+            auto *what = d->findChild<QComboBox *>("print-what");
+            const char *names[] = {"week", "month", "todos", "contacts"};
+            for (int i = 0; i < 4; i++) {
+                what->setCurrentIndex(i);
+                QVERIFY(!d->findChild<QLabel *>("print-preview")->pixmap().isNull());
+                shot(*d, QString("print-") + names[i]);
+                QString why;
+                QVERIFY2(p->savePdf(file, &why), qPrintable(why));
+                seen += QString::number(get(file).count("/Type /Page\n")) + " ";
+            }
+            d->reject();
+        });
+        action(w, "Print")->trigger();
+        QCOMPARE(seen, QString("1 1 1 3 "));
+        // the tab goes on where it was
+        QCOMPARE(child<QListWidget>(w, "day")->count(), events);
+        QVERIFY(!child<QLineEdit>(w, "event-summary")->text().isEmpty());
+        QString why;
+        PrintDialog d(Printout::Week, QDate(2026, 12, 9));
+        QVERIFY(!d.savePdf("/no/such/folder/x.pdf", &why) && !why.isEmpty());
     }
 
     // View ▸ Hide Private Records: out of every list and the search, never deleted or changed.

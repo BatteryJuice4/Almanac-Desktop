@@ -45,6 +45,7 @@
 #include "finder.h"
 #include "history.h"
 #include "link.h"
+#include "printout.h"
 #include "linksync.h"
 #include "transfer.h"
 #include "calendartab.h"
@@ -120,6 +121,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
                               "programs read"));
     exportAct_->setEnabled(false);
     connect(exportAct_, &QAction::triggered, this, [this] { exportData(); });
+    printAct_ = new QAction(tr("&Print…"), this);
+    printAct_->setShortcut(QKeySequence::Print);
+    printAct_->setToolTip(tr("A week, a month, the to-dos or the contacts on paper or as a PDF"));
+    printAct_->setEnabled(false);
+    connect(printAct_, &QAction::triggered, this, &MainWindow::print);
     auto *backupAct = new QAction(tr("&Back Up Card…"), this);
     backupAct->setToolTip(tr("Copy the card's PDA folder into a dated backup on the PC"));
     connect(backupAct, &QAction::triggered, this, [this] { backUpCard(); });
@@ -174,6 +180,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addSeparator();
     file->addAction(importAct_);
     file->addAction(exportAct_);
+    file->addAction(printAct_);
     file->addSeparator();
     file->addAction(backupAct);
     file->addAction(restoreAct);
@@ -277,6 +284,18 @@ MainWindow::~MainWindow()
 {
     qApp->removeEventFilter(this);
     delete finder_;
+}
+
+void MainWindow::print()
+{
+    if (!Card::instance().isOpen() || !leaveTab()) {
+        return;
+    }
+    const auto *cal = static_cast<CalendarTab *>(tabs_->widget(0));
+    const int tab = tabs_->currentIndex();
+    PrintDialog d(tab == 1 ? Printout::Contacts : tab == 2 ? Printout::Todos : Printout::Week, cal->day(), this);
+    d.exec();
+    static_cast<Tab *>(tabs_->currentWidget())->activate(false); // the printout read other records
 }
 
 // ---- Undo --------------------------------------------------------------------------------
@@ -444,6 +463,7 @@ bool MainWindow::openCard(const QString &folder, bool ask)
     linkAct_->setEnabled(true);
     importAct_->setEnabled(true);
     exportAct_->setEnabled(true);
+    printAct_->setEnabled(true);
     find_->setEnabled(true);
     lastTab_ = tabs_->currentIndex();
     static_cast<Tab *>(tabs_->currentWidget())->activate(true);

@@ -32,7 +32,7 @@ if(NOT EXISTS ${PDA_ROOT}/third_party/sht4x-driver/src/sht4x.c)
 endif()
 
 # Qt is LGPLv3: link it dynamically (the default for distro and official Qt builds).
-find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network Bluetooth Test)
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets PrintSupport Network Bluetooth Test)
 
 # ---- The device's code, built for the PC ----------------------------------------------
 # The shared sources plus a HAL for the PC: host folders for storage (sim/fs_posix.c),
@@ -60,6 +60,7 @@ add_library(almanac_ui STATIC
     src/mainwindow.cpp
     src/calendartab.cpp
     src/weekview.cpp
+    src/printout.cpp
     src/contactstab.cpp
     src/todotab.cpp
     src/memotab.cpp
@@ -83,7 +84,7 @@ add_library(almanac_ui STATIC
 target_include_directories(almanac_ui PUBLIC src)
 target_compile_options(almanac_ui PRIVATE -Wall -Wextra)
 target_compile_definitions(almanac_ui PRIVATE ALMANAC_DESKTOP_VERSION="${PROJECT_VERSION}")
-target_link_libraries(almanac_ui PUBLIC almanac_core Qt6::Widgets Qt6::Network Qt6::Bluetooth)
+target_link_libraries(almanac_ui PUBLIC almanac_core Qt6::Widgets Qt6::PrintSupport Qt6::Network Qt6::Bluetooth)
 add_executable(almanac-desktop src/main.cpp assets/icons.qrc)
 if(WIN32) # no console window beside the app; its icon and version in Explorer
     enable_language(RC)
