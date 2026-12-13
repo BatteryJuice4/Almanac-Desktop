@@ -63,13 +63,21 @@ History &History::instance()
     return h;
 }
 
+static int s_open; // Changes inside one another are one
+
 History::Change::Change(const QString &what, const QList<Card::Data> &kinds)
-    : what_(what), kinds_(kinds), before_(filesOf(kinds))
+    : what_(what), kinds_(kinds)
 {
+    if (s_open++ == 0) {
+        before_ = filesOf(kinds);
+    }
 }
 
 History::Change::~Change()
 {
+    if (--s_open > 0) {
+        return; // part of a bigger change: undone with it
+    }
     const QMap<QString, QByteArray> after = filesOf(kinds_);
     Entry e;
     e.what = what_;

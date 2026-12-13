@@ -7,9 +7,11 @@
 #pragma once
 
 #include <QString>
+#include <QVector>
 
 extern "C" {
 #include "apps/address/addr_db.h"
+#include "apps/address/bday.h"
 #include "apps/datebook/dbk_db.h"
 #include "apps/memo/memo_db.h"
 #include "apps/todo/todo_db.h"
@@ -17,6 +19,14 @@ extern "C" {
 #include "os/dt.h"
 #include "os/recid.h"
 }
+
+// A to-do that is due and not done, for the calendar.
+struct DueTodo {
+    QString id, text;
+    int32_t due;
+    int priority;
+    bool priv;
+};
 
 class Card
 {
@@ -50,12 +60,26 @@ class Card
     // card) for a sync, which works on two folders in turn. Unloads the data set.
     void useFolder(const QString &root);
 
+    // The contacts' birthdays, read along with the date book (bday_on, bday_title).
+    const QVector<bday_t> &birthdays() const
+    {
+        return birthdays_;
+    }
+
+    // The to-dos with a date, not done; read along with the date book too.
+    const QVector<DueTodo> &dueTodos() const
+    {
+        return due_;
+    }
+
     // Folder (holding PDA/) for `path`, or empty if it has none.
     static QString findRoot(const QString &path);
 
   private:
     QString root_;
     Data current_ = None;
+    QVector<bday_t> birthdays_;
+    QVector<DueTodo> due_;
 };
 
 // Days since 1970-01-01 <-> QDate, as the device counts them.

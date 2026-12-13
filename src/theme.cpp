@@ -137,6 +137,8 @@ QTabWidget::pane { border: 1px solid %1; }
 QToolBar { border: none; spacing: 2px; padding: 2px; }
 QToolBar QToolButton { border: 1px solid transparent; border-radius: 3px; padding: 4px 8px; }
 QToolBar QToolButton:hover { background: %4; border-color: %1; }
+QToolButton#show-day, QToolButton#show-week { border: 1px solid %1; border-radius: 3px; padding: 3px 8px; min-width: 40px; }
+QToolButton#show-day:checked, QToolButton#show-week:checked { background: palette(highlight); color: palette(highlighted-text); }
 QStatusBar { border-top: 1px solid %1; }
 QSplitter::handle { background: %1; }
 )")

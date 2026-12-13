@@ -9,6 +9,7 @@ extern "C" {
 #include "fs_posix.h"
 #include "hal.h"
 #include "os/dbindex.h"
+#include "os/late.h"
 #include "os/os.h"
 #include "os/tz.h"
 }
@@ -69,6 +70,7 @@ bool Card::open(const QString &folder, const QString &stateDir, bool create, QSt
     if (z >= 0) {
         tz_set_device(z);
     }
+    late_settle(nullptr); // what the device had not yet written into its big files (os/late.h)
     root_ = root;
     current_ = None;
     return true;
@@ -99,9 +101,24 @@ int Card::use(Data d, bool reload)
     current_ = None;
     int n = -1;
     switch (d) {
-    case DateBook:
+    case DateBook: {
+        const bday_t *list = nullptr; // (first: the date book takes all the memory left)
+        const int k = bday_load(&list);
+        birthdays_ = QVector<bday_t>(list, list + k);
+        os_app_heap_release(0);
+        due_.clear();
+        if (todo_db_init() && todo_db_load() > 0) {
+            for (int i = 0; i < todo_db_count(); i++) {
+                const todo_t *t = todo_db_get(i);
+                if (!t->done && t->due != TODO_NO_DUE) {
+                    due_ << DueTodo{QString::fromUtf8(t->id), QString::fromUtf8(t->text), t->due, t->priority, t->priv};
+                }
+            }
+        }
+        os_app_heap_release(0);
         n = dbk_db_init() ? dbk_db_load() : -1;
         break;
+    }
     case Address:
         n = addr_db_init() ? addr_db_load() : -1;
         break;
@@ -128,6 +145,7 @@ void Card::useFolder(const QString &root)
     os_app_heap_release(0);
     current_ = None;
     fs_posix_set_sd_dir((root.isEmpty() ? root_ : root).toUtf8().constData());
+    late_settle(nullptr);
 }
 
 int32_t toDays(const QDate &d)

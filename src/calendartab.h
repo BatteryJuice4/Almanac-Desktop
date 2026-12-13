@@ -3,7 +3,9 @@
 
 #include <QTime>
 
+#include "card.h"
 #include "tab.h"
+#include "weekview.h"
 
 class QCalendarWidget;
 class QCheckBox;
@@ -14,7 +16,16 @@ class QPlainTextEdit;
 class QPushButton;
 class QTimeEdit;
 class AlarmEdit;
+class QSplitter;
+class QToolButton;
 class RepeatEdit;
+
+// The birthdays shown on a day (private ones only if those are shown), and "Ada turns 36".
+QList<bday_t> birthdaysOn(int32_t day);
+QString birthdayText(const bday_t &b, int32_t day);
+
+// What the week (and print) shows on `days` days from `first`.
+QList<WeekItem> weekItems(const QDate &first, int days);
 
 class CalendarTab : public Tab
 {
@@ -29,7 +40,22 @@ class CalendarTab : public Tab
         return dirty_;
     }
 
+    // The week with hours instead of the day's list (kept for the next start).
+    void setWeek(bool on);
+    bool showsWeek() const
+    {
+        return inWeek_;
+    }
+    QDate day() const; // the one chosen
+
+  signals:
+    void todoPicked(const QString &id); // a to-do in the week
+
   private:
+    void fillWeek();
+    void moveEvent(int ev, const QDate &from, const QDate &to, int start, int end);
+    void goTo(const QDate &d);
+    bool makeSeparate(const QDate &shown);
     void fillDay(int selectEvent = -1);
     void markMonth();
     void show(int ev);
@@ -44,6 +70,12 @@ class CalendarTab : public Tab
     QLabel *banner_;
     QCalendarWidget *cal_;
     QListWidget *day_;
+    WeekView *week_;
+    QWidget *left_, *form_, *weekSide_;
+    QSplitter *split_;
+    QToolButton *dayB_, *weekB_;
+    QLabel *weekTitle_;
+    bool inWeek_ = false;
     QLineEdit *summary_;
     QDateEdit *date_;
     QCheckBox *untimed_;

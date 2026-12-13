@@ -34,7 +34,7 @@ class ContactsTab : public Tab
     QLineEdit *search_;
     QListWidget *list_;
     QWidget *form_;
-    QLineEdit *field_[14]; // ADDR_LAST .. ADDR_COUNTRY (ADDR_NOTE, 14, is note_)
+    QLineEdit *field_[15]; // ADDR_LAST .. ADDR_BDAY (ADDR_NOTE, 15, is note_)
     QPlainTextEdit *note_;
     QCheckBox *private_;
     QLabel *info_;

@@ -10,7 +10,10 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QButtonGroup>
+#include <QSettings>
 #include <QSplitter>
+#include <QToolButton>
 #include <QTextCharFormat>
 #include <QTimeEdit>
 #include <QVBoxLayout>
@@ -19,8 +22,10 @@
 #include "history.h"
 #include "repeatedit.h"
 #include "theme.h"
+#include "weekview.h"
 
 static const int kDayMax = 256; // events listed for one day
+static const int kBirthday = -2; // in the day's list: not an event
 
 static bool isRepeating(const dbk_event_t &e)
 {
@@ -43,6 +48,26 @@ static int32_t dayOf(int i)
         return next == DBK_NO_DAY ? e.day : next;
     }
     return e.day;
+}
+
+QList<bday_t> birthdaysOn(int32_t day)
+{
+    QList<bday_t> out;
+    const QVector<bday_t> &all = Card::instance().birthdays();
+    const bool hide = hidesPrivate();
+    for (int i = -1; (i = bday_on(all.constData(), int(all.size()), day, i + 1)) >= 0;) {
+        if (!hide || !all[i].priv) {
+            out << all[i];
+        }
+    }
+    return out;
+}
+
+QString birthdayText(const bday_t &b, int32_t day)
+{
+    char text[96];
+    bday_title(&b, day, text, sizeof(text));
+    return QString::fromUtf8(text);
 }
 
 CalendarTab::CalendarTab(QWidget *parent) : Tab(parent)
@@ -114,24 +139,115 @@ CalendarTab::CalendarTab(QWidget *parent) : Tab(parent)
     buttons->addWidget(delete_);
     buttons->addWidget(save_);
 
-    auto *left = new QWidget(this);
+    // Day or Week, Today, and one back and on
+    auto *left = left_ = new QWidget(this);
+    auto *bar = new QHBoxLayout;
+    bar->setSpacing(2);
+    auto *which = new QButtonGroup(this);
+    const auto tool = [&](const QString &text, const QString &tip, const char *name) {
+        auto *b = new QToolButton(this);
+        b->setText(text);
+        b->setToolTip(tip);
+        b->setObjectName(name);
+        bar->addWidget(b);
+        return b;
+    };
+    dayB_ = tool(tr("Day"), tr("The day's events as a list"), "show-day");
+    weekB_ = tool(tr("Week"), tr("The week with its hours: drag events to move them"), "show-week");
+    for (QToolButton *b : {dayB_, weekB_}) {
+        b->setCheckable(true);
+        which->addButton(b);
+    }
+    dayB_->setChecked(true);
+    connect(weekB_, &QToolButton::toggled, this, &CalendarTab::setWeek);
+    bar->addStretch();
+    const auto turn = [this](int by) { goTo(day().addDays(by * (inWeek_ ? 7 : 1))); };
+    auto *backB = tool(QString(), tr("The day or week before"), "cal-back");
+    backB->setArrowType(Qt::LeftArrow);
+    connect(backB, &QToolButton::clicked, this, [turn] { turn(-1); });
+    auto *todayB = tool(tr("Today"), tr("Go to today"), "cal-today");
+    connect(todayB, &QToolButton::clicked, this, [this] { goTo(QDate::currentDate()); });
+    auto *onB = tool(QString(), tr("The day or week after"), "cal-on");
+    onB->setArrowType(Qt::RightArrow);
+    connect(onB, &QToolButton::clicked, this, [turn] { turn(1); });
     auto *ll = new QVBoxLayout(left);
     ll->setContentsMargins(0, 0, 0, 0);
+    ll->addLayout(bar);
     ll->addWidget(cal_);
     ll->addWidget(day_);
-    auto *right = new QWidget(this);
+    week_ = new WeekView(this);
+    weekTitle_ = new QLabel(this);
+    weekTitle_->setObjectName("week-title");
+    QFont big = weekTitle_->font();
+    big.setPointSizeF(big.pointSizeF() * 1.3);
+    big.setBold(true);
+    weekTitle_->setFont(big);
+    weekSide_ = new QWidget(this);
+    auto *wl = new QVBoxLayout(weekSide_);
+    wl->setContentsMargins(0, 0, 0, 0);
+    wl->addWidget(weekTitle_);
+    wl->addWidget(week_, 1);
+    weekSide_->hide();
+    connect(week_, &WeekView::picked, this, [this](int ev, const QDate &d) {
+        if (ev == cur_ && d == cal_->selectedDate()) {
+            return;
+        }
+        if (!saveCurrent()) {
+            return;
+        }
+        {
+            QSignalBlocker quiet(cal_);
+            cal_->setSelectedDate(d);
+        }
+        fillDay(ev); // (saving keeps the events' numbers)
+    });
+    connect(week_, &WeekView::opened, this, [this] {
+        summary_->setFocus();
+        summary_->selectAll();
+    });
+    connect(week_, &WeekView::todoPicked, this, &CalendarTab::todoPicked);
+    connect(week_, &WeekView::turned, this, turn);
+    connect(week_, &WeekView::moved, this, &CalendarTab::moveEvent);
+    connect(week_, &WeekView::added, this, [this](const QDate &d, int start) {
+        if (!saveCurrent() || !new_->isEnabled()) {
+            return;
+        }
+        {
+            QSignalBlocker quiet(cal_);
+            cal_->setSelectedDate(d);
+        }
+        fillDay();
+        newEvent();
+        filling_ = true; // (nothing to save until it has a name)
+        untimed_->setChecked(start < 0);
+        if (start >= 0) {
+            start_->setTime(QTime(start / 60, start % 60));
+            end_->setTime(start >= 23 * 60 ? QTime(23, 59) : start_->time().addSecs(3600));
+        }
+        startWas_ = start_->time();
+        start_->setEnabled(start >= 0);
+        end_->setEnabled(start >= 0);
+        filling_ = false;
+        showEnd();
+    });
+    auto *right = form_ = new QWidget(this);
     auto *rl = new QVBoxLayout(right);
     rl->setContentsMargins(0, 0, 0, 0);
     rl->addWidget(form);
     rl->addLayout(buttons);
-    auto *split = new QSplitter(this);
+    auto *split = split_ = new QSplitter(this);
     split->addWidget(left);
+    split->addWidget(weekSide_);
     split->addWidget(right);
     split->setStretchFactor(1, 2);
+    split->setStretchFactor(2, 2);
     auto *lay = new QVBoxLayout(this);
     lay->addWidget(banner_);
     lay->addWidget(split);
 
+    if (QSettings().value("calendar/week", false).toBool()) {
+        weekB_->setChecked(true);
+    }
     connect(cal_, &QCalendarWidget::selectionChanged, this, [this] {
         if (saveCurrent()) {
             fillDay();
@@ -143,7 +259,7 @@ CalendarTab::CalendarTab(QWidget *parent) : Tab(parent)
             return;
         }
         int ev = it ? it->data(Qt::UserRole).toInt() : -1;
-        if (ev != cur_ && saveCurrent()) {
+        if (ev != kBirthday && ev != cur_ && saveCurrent()) {
             show(ev);
         }
     });
@@ -193,6 +309,157 @@ CalendarTab::CalendarTab(QWidget *parent) : Tab(parent)
     });
     connect(delete_, &QPushButton::clicked, this, &CalendarTab::deleteEvent);
     connect(separate_, &QPushButton::clicked, this, &CalendarTab::separateDate);
+}
+
+QDate CalendarTab::day() const
+{
+    return cal_->selectedDate();
+}
+
+void CalendarTab::goTo(const QDate &d)
+{
+    cal_->setSelectedDate(d);
+}
+
+// The week takes the list's place; the form moves under the small month.
+void CalendarTab::setWeek(bool on)
+{
+    if (on == inWeek_) {
+        return;
+    }
+    inWeek_ = on;
+    QSettings().setValue("calendar/week", on);
+    (on ? weekB_ : dayB_)->setChecked(true);
+    day_->setVisible(!on);
+    weekSide_->setVisible(on);
+    if (on) {
+        left_->layout()->addWidget(form_);
+        split_->setSizes({340, qMax(400, width() - 340), 0});
+    } else {
+        split_->addWidget(form_);
+        split_->setStretchFactor(2, 2);
+    }
+    form_->show();
+    fillWeek();
+}
+
+void CalendarTab::fillWeek()
+{
+    if (!inWeek_) {
+        return;
+    }
+    const QDate first = WeekView::weekOf(cal_->selectedDate());
+    const QDate last = first.addDays(6);
+    const QLocale loc;
+    weekTitle_->setText(first.month() == last.month()
+                            ? loc.toString(first, "MMMM yyyy")
+                            : loc.toString(first, first.year() == last.year() ? "MMMM" : "MMMM yyyy") + QStringLiteral(" – ") +
+                                  loc.toString(last, "MMMM yyyy"));
+    week_->setWeek(first, weekItems(first, 7));
+    week_->setSelected(cur_, cal_->selectedDate());
+}
+
+QList<WeekItem> weekItems(const QDate &first, int days)
+{
+    QList<WeekItem> out;
+    if (Card::instance().current() != Card::DateBook) {
+        return out;
+    }
+    static int16_t idx[kDayMax], start[kDayMax];
+    const bool hide = hidesPrivate();
+    const int32_t today = toDays(QDate::currentDate());
+    for (int d = 0; d < days; d++) {
+        const int32_t day = toDays(first) + d;
+        for (const bday_t &b : birthdaysOn(day)) {
+            WeekItem it;
+            it.kind = WeekItem::Birthday;
+            it.text = birthdayText(b, day);
+            it.day = d;
+            out << it;
+        }
+        const int n = dbk_db_day(day, idx, start, kDayMax);
+        for (int i = 0; i < n; i++) {
+            dbk_event_t e = *dbk_db_get(idx[i]);
+            if (hide && e.flags & DBK_F_PRIVATE) {
+                continue;
+            }
+            WeekItem it;
+            it.ev = idx[i];
+            it.text = QString::fromUtf8(dbk_db_text(idx[i], DBK_T_SUMMARY));
+            it.day = d;
+            if (start[i] != DBK_UNTIMED) {
+                it.start = start[i];
+                it.end = start[i] + e.end - e.start;
+            }
+            it.repeats = isRepeating(e);
+            it.movable = dbk_db_writable() && !(e.flags & DBK_F_LOCKED);
+            out << it;
+        }
+        for (const DueTodo &t : Card::instance().dueTodos()) {
+            // what is late stands on today
+            if ((t.due == day || (day == today && t.due < today)) && !(hide && t.priv)) {
+                WeekItem it;
+                it.kind = WeekItem::Todo;
+                it.id = t.id;
+                it.text = t.text;
+                it.day = d;
+                it.late = t.due < today;
+                out << it;
+            }
+        }
+    }
+    return out;
+}
+
+// Dropped somewhere else in the week: as if the form had been changed, so that every rule of
+// saving an event holds here too.
+void CalendarTab::moveEvent(int ev, const QDate &from, const QDate &to, int start, int end)
+{
+    if (!saveCurrent() || ev != cur_ || Card::instance().use(Card::DateBook) < 0) {
+        fillWeek();
+        return;
+    }
+    const dbk_event_t e = *dbk_db_get(ev);
+    const QString what = summary_->text();
+    const bool series = isRepeating(e) && !(e.flags & DBK_F_MOVED);
+    bool one = false;
+    if (series) {
+        QMessageBox box(QMessageBox::Question, tr("Date Book"),
+                        tr("\"%1\" repeats. Move only %2, or every date?")
+                            .arg(what, QLocale().toString(from, QLocale::ShortFormat)),
+                        QMessageBox::Cancel, this);
+        QPushButton *oneB = box.addButton(tr("This Date"), QMessageBox::AcceptRole);
+        QPushButton *allB = box.addButton(tr("Every Date"), QMessageBox::AcceptRole);
+        box.setDefaultButton(oneB);
+        // a rule from another program: its days can't be moved here
+        allB->setEnabled(!(e.flags & DBK_F_CUSTOM) || from == to);
+        box.exec();
+        if (box.clickedButton() != oneB && box.clickedButton() != allB) {
+            fillWeek();
+            return;
+        }
+        one = box.clickedButton() == oneB;
+    }
+    History::Change note(tr("Move \"%1\"").arg(what.left(40)), {Card::DateBook});
+    if (one && !makeSeparate(from)) {
+        return;
+    }
+    date_->setDate(date_->date().addDays(from.daysTo(to)));
+    if (start >= 0) {
+        startWas_ = QTime(start / 60, start % 60); // (the end is given)
+        start_->setTime(startWas_);
+        end_->setTime(QTime(end / 60 % 24, end % 60));
+    }
+    markDirty();
+    saved_ = -1;
+    if (saveCurrent() && saved_ >= 0) {
+        {
+            QSignalBlocker quiet(cal_);
+            cal_->setSelectedDate(to);
+        }
+        markMonth();
+        fillDay(saved_);
+    }
 }
 
 // An end before the start is on the next day.
@@ -279,6 +546,10 @@ void CalendarTab::markMonth()
     const bool hide = hidesPrivate();
     for (QDate d = first.addDays(-7); d < first.addMonths(1).addDays(14); d = d.addDays(1)) {
         const int n = dbk_db_day(toDays(d), idx, nullptr, hide ? kDayMax : 1);
+        if (!birthdaysOn(toDays(d)).isEmpty()) {
+            cal_->setDateTextFormat(d, busy);
+            continue;
+        }
         for (int i = 0; i < n; i++) {
             if (!hide || !(dbk_db_get(idx[i])->flags & DBK_F_PRIVATE)) {
                 cal_->setDateTextFormat(d, busy);
@@ -297,6 +568,15 @@ void CalendarTab::fillDay(int selectEvent)
     int n = ok ? dbk_db_day(toDays(cal_->selectedDate()), idx, start, kDayMax) : 0;
     QListWidgetItem *sel = nullptr;
     const bool hide = hidesPrivate();
+    if (ok) {
+        const int32_t day = toDays(cal_->selectedDate());
+        for (const bday_t &b : birthdaysOn(day)) {
+            auto *it = new QListWidgetItem(QStringLiteral("—   ") + birthdayText(b, day), day_);
+            it->setData(Qt::UserRole, kBirthday);
+            it->setFlags(Qt::ItemIsEnabled); // changed in Address
+            it->setToolTip(tr("From the contact's birthday in Address"));
+        }
+    }
     for (int i = 0; i < n; i++) {
         const dbk_event_t *e = dbk_db_get(idx[i]);
         if (hide && e->flags & DBK_F_PRIVATE) {
@@ -317,6 +597,7 @@ void CalendarTab::fillDay(int selectEvent)
     filling_ = false;
     show(sel ? sel->data(Qt::UserRole).toInt() : -1);
     new_->setEnabled(ok && dbk_db_writable());
+    fillWeek();
 }
 
 void CalendarTab::show(int ev)
@@ -508,11 +789,16 @@ static int32_t startOf(const dbk_event_t &e, int32_t day)
 
 void CalendarTab::separateDate()
 {
-    if (cur_ < 0 || !saveCurrent() || cur_ < 0) {
-        return;
+    if (cur_ >= 0 && saveCurrent() && cur_ >= 0 && makeSeparate(cal_->selectedDate())) {
+        emit status(tr("This date is an event of its own now. The others stay as they are."));
     }
+}
+
+// The date of the event in the form that `shown` is part of.
+bool CalendarTab::makeSeparate(const QDate &shown)
+{
     const dbk_event_t e = *dbk_db_get(cur_);
-    const int32_t day = startOf(e, toDays(cal_->selectedDate()));
+    const int32_t day = startOf(e, toDays(shown));
     const QByteArray summary(dbk_db_text(cur_, DBK_T_SUMMARY)), note(dbk_db_text(cur_, DBK_T_NOTE));
     dbk_event_t w = e;
     dbk_to_local(&w);
@@ -526,19 +812,19 @@ void CalendarTab::separateDate()
     w.zone = DBK_ZONE_FLOAT;
     if (!dbk_db_exclude(cur_, day)) {
         QMessageBox::warning(this, tr("Date Book"), tr("Not enough memory for this change."));
-        return;
+        return false;
     }
     const int at = dbk_db_add(&w, summary.constData(), note.constData());
     if (at < 0) {
         QMessageBox::warning(this, tr("Date Book"), tr("The date book is full."));
         Card::instance().use(Card::DateBook, true); // without the exclusion
         fillDay();
-        return;
+        return false;
     }
     saveFile(tr("Separate a Date of \"%1\"").arg(QString::fromUtf8(summary).left(40)));
     markMonth();
     fillDay(at);
-    emit status(tr("This date is an event of its own now. The others stay as they are."));
+    return true;
 }
 
 void CalendarTab::deleteEvent()

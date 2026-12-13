@@ -11,6 +11,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStatusBar>
@@ -21,6 +22,7 @@
 #include <QTest>
 #include <QTimeEdit>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <functional>
 
@@ -30,6 +32,7 @@
 #include "repeatedit.h"
 #include "sync.h"
 #include "theme.h"
+#include "weekview.h"
 
 static void put(const QString &path, const QByteArray &text)
 {
@@ -413,6 +416,154 @@ class TestWindow : public QObject
         QTest::keyClick(field, Qt::Key_Escape);
         QVERIFY(tabs->isVisible());
         QVERIFY(!child<QLineEdit>(w, "event-summary")->text().isEmpty());
+    }
+
+    // Birthdays: typed as on the device, shown on their day.
+    void birthdays()
+    {
+        put(card_ + "/PDA/contacts.vcf",
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:b1\r\nN:Moe;Tor;;;\r\nFN:Tor Moe\r\nEND:VCARD\r\n");
+        MainWindow w;
+        openDay(w, QDate(2026, 12, 12));
+        auto *tabs = w.findChild<QTabWidget *>();
+        tabs->setCurrentIndex(1);
+        auto *born = child<QLineEdit>(w, "contact-birthday");
+        born->setFocus();
+        QTest::keyClicks(born, "12/20/1990");
+        tabs->setCurrentIndex(0); // saves it
+        QVERIFY(get(card_ + "/PDA/contacts.vcf").contains("BDAY:1990-12-20"));
+        auto *cal = child<QCalendarWidget>(w, "calendar");
+        QVERIFY(cal->dateTextFormat(QDate(2026, 12, 20)).fontUnderline());
+        cal->setSelectedDate(QDate(2026, 12, 20));
+        auto *day = child<QListWidget>(w, "day");
+        QVERIFY2(day->count() >= 1 && day->item(0)->text().contains("Tor Moe turns 36"),
+                 qPrintable(day->count() ? day->item(0)->text() : "empty"));
+        tabs->setCurrentIndex(1);
+        QCOMPARE(born->text(), QString("12/20/1990"));
+    }
+
+    // A to-do that repeats goes on to its next date when it is ticked off.
+    void repeatingTodos()
+    {
+        const QDate today = QDate::currentDate();
+        put(card_ + "/PDA/todo.json", "[{\"id\":\"r1\",\"text\":\"Water plants\",\"priority\":1,\"done\":false,\"due\":\"" +
+                                          today.toString(Qt::ISODate).toUtf8() + "\"}]");
+        MainWindow w;
+        openDay(w, today);
+        auto *tabs = w.findChild<QTabWidget *>();
+        tabs->setCurrentIndex(2);
+        auto *table = w.findChild<QTableWidget *>();
+        then([](QDialog *d) {
+            auto *units = d->findChild<QComboBox *>("todo-repeat");
+            units->setCurrentIndex(2); // weeks
+            d->findChild<QSpinBox *>()->setValue(2);
+            d->accept();
+        });
+        emit table->cellDoubleClicked(0, 4);
+        QCOMPARE(table->item(0, 4)->text(), QString("Every 2 weeks"));
+        QVERIFY(get(card_ + "/PDA/todo.json").contains("INTERVAL=2"));
+        table->item(0, 0)->setCheckState(Qt::Checked);
+        QCOMPARE(table->rowCount(), 2); // the done one, and the next
+        QStringList due;
+        for (int r = 0; r < 2; r++) {
+            due << table->item(r, 2)->text() + (table->item(r, 0)->checkState() == Qt::Checked ? " done" : "");
+        }
+        due.sort();
+        QCOMPARE(due, (QStringList{today.toString(Qt::ISODate) + " done", today.addDays(14).toString(Qt::ISODate)}));
+        // ticked by mistake
+        for (int r = 0; r < 2; r++) {
+            if (table->item(r, 0)->checkState() == Qt::Checked) {
+                table->item(r, 0)->setCheckState(Qt::Unchecked);
+                break;
+            }
+        }
+        QCOMPARE(table->rowCount(), 1);
+        QCOMPARE(table->item(0, 2)->text(), today.toString(Qt::ISODate));
+    }
+
+    void week()
+    {
+        put(card_ + "/PDA/datebook.ics",
+            calendar({"UID:a\nDTSTART:20261209T090000\nDTEND:20261209T103000\nSUMMARY:Dentist",
+                      "UID:b\nDTSTART:20261209T093000\nDTEND:20261209T110000\nSUMMARY:Call the roofer",
+                      "UID:c\nDTSTART:20261201T140000\nDTEND:20261201T150000\nRRULE:FREQ=WEEKLY\nSUMMARY:Choir",
+                      "UID:d\nDTSTART;VALUE=DATE:20261210\nDTEND;VALUE=DATE:20261212\nSUMMARY:Fair"}));
+        put(card_ + "/PDA/todo.json", "[{\"id\":\"w1\",\"text\":\"Post letter\",\"priority\":1,\"done\":false,"
+                                      "\"due\":\"2026-12-11\"}]");
+        MainWindow w;
+        openDay(w, QDate(2026, 12, 8)); // a Tuesday
+        child<QToolButton>(w, "show-week")->click();
+        auto *week = child<WeekView>(w, "week");
+        QVERIFY(week->isVisible());
+        QTest::qWait(50);
+        const auto find = [&](const QString &text) {
+            for (int i = 0; i < week->items().size(); i++) {
+                if (week->items()[i].text == text) {
+                    return i;
+                }
+            }
+            return -1;
+        };
+        const int col = int(week->first().daysTo(QDate(2026, 12, 9)));
+        QCOMPARE(week->items()[find("Dentist")].day, col);
+        // at the same time: beside each other
+        QVERIFY(!week->rectOf(find("Dentist")).intersects(week->rectOf(find("Call the roofer"))));
+        int fair = 0;
+        for (const WeekItem &it : week->items()) {
+            fair += it.text == "Fair";
+        }
+        QCOMPARE(fair, 2); // both its days
+        QCOMPARE(week->items()[find("Post letter")].kind, WeekItem::Todo);
+        shot(w, "week");
+        const auto drag = [&](const QPoint &from, const QPoint &to) {
+            QWidget *v = week->viewport();
+            QTest::mousePress(v, Qt::LeftButton, {}, from);
+            QTest::mouseMove(v, (from + to) / 2);
+            QTest::mouseMove(v, to);
+            QTest::mouseRelease(v, Qt::LeftButton, {}, to);
+        };
+        // a day later and two hours down
+        QPoint at = week->rectOf(find("Dentist")).topLeft() + QPoint(8, 8);
+        drag(at, at + QPoint(week->pointAt(col + 1, 0).x() - week->pointAt(col, 0).x(),
+                             week->pointAt(0, 120).y() - week->pointAt(0, 0).y()));
+        QVERIFY2(ics().contains("DTSTART:20261210T110000") && ics().contains("DTEND:20261210T123000"), ics().constData());
+        QCOMPARE(child<QLineEdit>(w, "event-summary")->text(), QString("Dentist"));
+        QCOMPARE(child<QDateEdit>(w, "event-date")->date(), QDate(2026, 12, 10));
+        // its end, by its lower edge
+        const QRect r = week->rectOf(find("Dentist"));
+        at = QPoint(r.center().x(), r.bottom() - 2);
+        drag(at, at + QPoint(0, week->pointAt(0, 60).y() - week->pointAt(0, 0).y()));
+        QVERIFY2(ics().contains("DTSTART:20261210T110000") && ics().contains("DTEND:20261210T133000"), ics().constData());
+        week->verticalScrollBar()->setValue(week->verticalScrollBar()->value() + 4 * 44); // the afternoon in sight
+        // one date of a series, in one step of undo
+        const QByteArray was = ics();
+        then([](QDialog *d) { press(d, "This Date"); });
+        at = week->rectOf(find("Choir")).topLeft() + QPoint(8, 8);
+        drag(at, at + QPoint(0, week->pointAt(0, 60).y() - week->pointAt(0, 0).y()));
+        QVERIFY2(ics().contains("EXDATE") && ics().contains(":20261208T150000"), ics().constData());
+        QVERIFY(ics().contains("DTSTART:20261201T140000"));
+        action(w, "Undo Move")->trigger();
+        QCOMPARE(ics(), was);
+        // every date: the series' first date moves along
+        then([](QDialog *d) { press(d, "Every Date"); });
+        at = week->rectOf(find("Choir")).topLeft() + QPoint(8, 8);
+        drag(at, at + QPoint(week->pointAt(1, 0).x() - week->pointAt(0, 0).x(), 0));
+        QVERIFY2(ics().contains("DTSTART:20261202T140000") && !ics().contains("EXDATE"), ics().constData());
+        // a double-click in an empty place: a new event there
+        QTest::mouseDClick(week->viewport(), Qt::LeftButton, {}, week->pointAt(col, 16 * 60 + 10));
+        QCOMPARE(child<QTimeEdit>(w, "event-start")->time(), QTime(16, 0));
+        QCOMPARE(child<QDateEdit>(w, "event-date")->date(), QDate(2026, 12, 9));
+        QTest::keyClicks(child<QLineEdit>(w, "event-summary"), "Tea");
+        child<QPushButton>(w, "event-save")->click();
+        QVERIFY(ics().contains(":20261209T160000") && find("Tea") >= 0);
+        // a to-do opens in its own tab
+        QTest::mouseClick(week->viewport(), Qt::LeftButton, {}, week->rectOf(find("Post letter")).center());
+        QTRY_COMPARE(w.findChild<QTabWidget *>()->currentIndex(), 2);
+        w.findChild<QTabWidget *>()->setCurrentIndex(0);
+        child<QToolButton>(w, "cal-on")->click();
+        QCOMPARE(week->first(), WeekView::weekOf(QDate(2026, 12, 16)));
+        child<QToolButton>(w, "show-day")->click();
+        QVERIFY(!week->isVisible() && child<QListWidget>(w, "day")->isVisible());
     }
 
     // View ▸ Hide Private Records: out of every list and the search, never deleted or changed.

@@ -16,7 +16,7 @@
 #include "card.h"
 #include "history.h"
 
-static const char *const kLabels[15] = {
+static const char *const kLabels[16] = {
     QT_TRANSLATE_NOOP("ContactsTab", "Last name:"), QT_TRANSLATE_NOOP("ContactsTab", "First name:"),
     QT_TRANSLATE_NOOP("ContactsTab", "Company:"),   QT_TRANSLATE_NOOP("ContactsTab", "Title:"),
     QT_TRANSLATE_NOOP("ContactsTab", "Work:"),      QT_TRANSLATE_NOOP("ContactsTab", "Home:"),
@@ -24,9 +24,10 @@ static const char *const kLabels[15] = {
     QT_TRANSLATE_NOOP("ContactsTab", "Other:"),     QT_TRANSLATE_NOOP("ContactsTab", "Address:"),
     QT_TRANSLATE_NOOP("ContactsTab", "City:"),      QT_TRANSLATE_NOOP("ContactsTab", "State:"),
     QT_TRANSLATE_NOOP("ContactsTab", "Zip code:"),  QT_TRANSLATE_NOOP("ContactsTab", "Country:"),
+    QT_TRANSLATE_NOOP("ContactsTab", "Birthday:"),
     QT_TRANSLATE_NOOP("ContactsTab", "Note:"),
 };
-static_assert(ADDR_NOTE == 14 && ADDR_EDIT_FIELDS == 15, "Address fields changed");
+static_assert(ADDR_BDAY == 14 && ADDR_NOTE == 15 && ADDR_EDIT_FIELDS == 16, "Address fields changed");
 
 ContactsTab::ContactsTab(QWidget *parent) : Tab(parent)
 {
@@ -43,6 +44,8 @@ ContactsTab::ContactsTab(QWidget *parent) : Tab(parent)
         fl->addRow(tr(kLabels[i]), field_[i]);
         connect(field_[i], &QLineEdit::textEdited, this, &ContactsTab::markDirty);
     }
+    field_[ADDR_BDAY]->setObjectName("contact-birthday");
+    field_[ADDR_BDAY]->setPlaceholderText(tr("month/day/year, or month/day"));
     note_ = new QPlainTextEdit(form_);
     note_->setMinimumHeight(80);
     fl->addRow(tr(kLabels[ADDR_NOTE]), note_);
@@ -189,7 +192,13 @@ void ContactsTab::show(int rec)
     bool editable = ok && addr_db_writable();
     if (rec >= 0 && ok) {
         for (int i = 0; i < ADDR_NOTE; i++) {
-            field_[i]->setText(QString::fromUtf8(addr_db_field(rec, i)));
+            char day[64];
+            const char *text = addr_db_field(rec, i);
+            if (i == ADDR_BDAY) { // as the device shows it: 5/21/1990
+                bday_show(text, day, sizeof(day));
+                text = day;
+            }
+            field_[i]->setText(QString::fromUtf8(text));
         }
         note_->setPlainText(QString::fromUtf8(addr_db_field(rec, ADDR_NOTE)));
         private_->setChecked(addr_db_private(rec));
@@ -235,6 +244,12 @@ bool ContactsTab::saveCurrent()
     bool empty = true;
     for (int i = 0; i < ADDR_EDIT_FIELDS; i++) {
         vals[i] = (i == ADDR_NOTE ? note_->toPlainText() : field_[i]->text()).trimmed().toUtf8();
+        int y, m, d;
+        if (i == ADDR_BDAY && bday_typed(vals[i].constData(), QDate::currentDate().year(), &y, &m, &d)) {
+            char day[32];
+            bday_format(y, m, d, day, sizeof(day));
+            vals[i] = day;
+        }
         fields[i] = vals[i].constData();
         empty = empty && vals[i].isEmpty();
     }

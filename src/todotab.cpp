@@ -1,10 +1,15 @@
 #include "todotab.h"
 
+#include <QComboBox>
 #include <QDate>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QMessageBox>
+#include <QLabel>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -13,7 +18,12 @@
 
 namespace
 {
-enum { COL_DONE, COL_PRIO, COL_DUE, COL_TEXT, COL_PRIV, COLS };
+enum { COL_DONE, COL_PRIO, COL_DUE, COL_TEXT, COL_REPEAT, COL_PRIV, COLS };
+
+int32_t today()
+{
+    return toDays(QDate::currentDate());
+}
 }
 
 TodoTab::TodoTab(QWidget *parent) : Tab(parent)
@@ -21,11 +31,12 @@ TodoTab::TodoTab(QWidget *parent) : Tab(parent)
     banner_ = makeBanner(this);
     table_ = new QTableWidget(0, COLS, this);
     table_->setHorizontalHeaderLabels(
-        {tr("Done"), tr("Priority"), tr("Due"), tr("Item"), tr("Private")});
+        {tr("Done"), tr("Priority"), tr("Due"), tr("Item"), tr("Repeat"), tr("Private")});
     table_->horizontalHeader()->setSectionResizeMode(COL_TEXT, QHeaderView::Stretch);
     table_->verticalHeader()->hide();
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table_->setToolTip(tr("Priority 1 (highest) to 5. Due: YYYY-MM-DD, or empty."));
+    table_->setToolTip(tr("Priority 1 (highest) to 5. Due: YYYY-MM-DD, or empty. "
+                         "Double-click Repeat to change it."));
     new_ = new QPushButton(tr("&New Item"), this);
     delete_ = new QPushButton(tr("&Delete"), this);
     purge_ = new QPushButton(tr("&Purge Done"), this);
@@ -40,6 +51,11 @@ TodoTab::TodoTab(QWidget *parent) : Tab(parent)
     lay->addLayout(buttons);
 
     connect(table_, &QTableWidget::cellChanged, this, &TodoTab::cellChanged);
+    connect(table_, &QTableWidget::cellDoubleClicked, this, [this](int row, int col) {
+        if (col == COL_REPEAT) {
+            editRepeat(row);
+        }
+    });
     connect(new_, &QPushButton::clicked, this, &TodoTab::addItem);
     connect(delete_, &QPushButton::clicked, this, &TodoTab::deleteItem);
     connect(purge_, &QPushButton::clicked, this, &TodoTab::purgeDone);
@@ -92,6 +108,13 @@ void TodoTab::fill(const QString &selectId)
                                                  ? QString()
                                                  : fromDays(t->due).toString(Qt::ISODate)));
         table_->setItem(i, COL_TEXT, new QTableWidgetItem(QString::fromUtf8(t->text)));
+        char every[64] = "";
+        if (t->repeat[0]) {
+            todo_rep_text(t->repeat, every, sizeof(every));
+        }
+        auto *rep = new QTableWidgetItem(QString::fromUtf8(every));
+        rep->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable); // its own window: editRepeat()
+        table_->setItem(i, COL_REPEAT, rep);
         table_->setItem(i, COL_PRIV, check(t->priv));
         if (!writable) {
             for (int c = 0; c < COLS; c++) {
@@ -134,7 +157,15 @@ void TodoTab::cellChanged(int row, int col)
     QString v = it->text().trimmed();
     switch (col) {
     case COL_DONE:
-        t->done = it->checkState() == Qt::Checked;
+        // one that repeats leaves a done copy and goes on to its next date, as on the device
+        if (it->checkState() == Qt::Checked) {
+            row = todo_db_tick(row, today());
+        } else if (const int back = todo_db_untick(row); back >= 0) {
+            row = back;
+        } else {
+            t->done = false;
+        }
+        t = todo_db_get(row);
         break;
     case COL_PRIV:
         t->priv = it->checkState() == Qt::Checked;
@@ -167,6 +198,67 @@ void TodoTab::cellChanged(int row, int col)
     }
     }
     QString id = QString::fromUtf8(t->id);
+    todo_db_resort(row);
+    save(tr("Change to a To-Do"));
+    fill(id);
+}
+
+void TodoTab::editRepeat(int row)
+{
+    if (Card::instance().use(Card::ToDo) < 0 || row < 0 || row >= todo_db_count() || !todo_db_writable()) {
+        return;
+    }
+    const todo_t was = *todo_db_get(row);
+    int unit = TODO_REP_NONE, n = 1;
+    const bool ours = !was.repeat[0] || todo_rep_read(was.repeat, &unit, &n);
+    QDialog d(this);
+    d.setWindowTitle(tr("Repeat"));
+    auto *every = new QSpinBox(&d);
+    every->setRange(1, 99);
+    every->setValue(n);
+    every->setPrefix(tr("every "));
+    auto *units = new QComboBox(&d);
+    units->setObjectName("todo-repeat");
+    units->addItem(tr("Never"), TODO_REP_NONE);
+    units->addItem(tr("Days after it was done"), TODO_REP_DAY);
+    units->addItem(tr("Weeks"), TODO_REP_WEEK);
+    units->addItem(tr("Months"), TODO_REP_MONTH);
+    units->addItem(tr("Years"), TODO_REP_YEAR);
+    if (!ours) { // "the first Monday", from another program: kept unless another is chosen
+        char text[64];
+        todo_rep_text(was.repeat, text, sizeof(text));
+        units->addItem(QString::fromUtf8(text), -1);
+        units->setCurrentIndex(units->count() - 1);
+    } else {
+        units->setCurrentIndex(units->findData(unit));
+    }
+    const auto show = [every, units] { every->setEnabled(units->currentData().toInt() > TODO_REP_NONE); };
+    show();
+    connect(units, &QComboBox::currentIndexChanged, &d, show);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+    connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    auto *line = new QHBoxLayout;
+    line->addWidget(every);
+    line->addWidget(units, 1);
+    auto *lay = new QVBoxLayout(&d);
+    lay->addWidget(new QLabel(tr("\"%1\" comes back after it is ticked off:").arg(QString::fromUtf8(was.text)), &d));
+    lay->addLayout(line);
+    lay->addWidget(buttons);
+    if (d.exec() != QDialog::Accepted || units->currentData().toInt() < 0) {
+        return;
+    }
+    todo_t *t = todo_db_get(row);
+    const int u = units->currentData().toInt();
+    if (u == TODO_REP_NONE) {
+        t->repeat[0] = '\0';
+    } else {
+        if (t->due == TODO_NO_DUE) {
+            t->due = today(); // it has to start somewhere
+        }
+        todo_rep_make(u, every->value(), t->due, t->repeat, sizeof(t->repeat));
+    }
+    const QString id = QString::fromUtf8(t->id);
     todo_db_resort(row);
     save(tr("Change to a To-Do"));
     fill(id);

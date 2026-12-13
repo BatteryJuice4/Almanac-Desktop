@@ -18,6 +18,7 @@ class TodoTab : public Tab
     void fill(const QString &selectId = {});
     void cellChanged(int row, int col);
     void addItem();
+    void editRepeat(int row);
     void deleteItem();
     void purgeDone();
     bool save(const QString &what);

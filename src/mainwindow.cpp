@@ -71,6 +71,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
         connect(pages[i], &Tab::status, this,
                 [this](const QString &s) { statusBar()->showMessage(s); });
     }
+    connect(static_cast<CalendarTab *>(pages[0]), &CalendarTab::todoPicked, this,
+            [this](const QString &id) { openFound(Card::ToDo, id); }, Qt::QueuedConnection);
     tabs_->setEnabled(false);
     found_ = new FinderPage(this);
     connect(found_, &FinderPage::chosen, this, &MainWindow::openFound);

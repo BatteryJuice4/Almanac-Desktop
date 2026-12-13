@@ -966,7 +966,8 @@ QStringList exportTo(const QString &pcRoot, const QString &dir, const ExportOpti
                 {"Home Postal Code", ADDR_ZIP}, {"Home Country/Region", ADDR_COUNTRY},
                 {"Business Phone", ADDR_WORK}, {"Home Phone", ADDR_HOME},
                 {"Mobile Phone", ADDR_MOBILE}, {"Other Phone", ADDR_OTHER},
-                {"E-mail Address", ADDR_EMAIL}, {"Notes", ADDR_NOTE},
+                {"E-mail Address", ADDR_EMAIL}, {"Birthday", ADDR_BDAY},
+                {"Notes", ADDR_NOTE},
             };
             QByteArray out = "\xEF\xBB\xBF"; /* UTF-8 mark: Excel and Outlook read accents right */
             QByteArrayList head;
@@ -980,7 +981,12 @@ QStringList exportTo(const QString &pcRoot, const QString &dir, const ExportOpti
                 }
                 QByteArrayList row;
                 for (const auto &c : cols) {
-                    row << csvField(QString::fromUtf8(addr_db_field(i, c.second)));
+                    const char *v = addr_db_field(i, c.second);
+                    int y, m, d;
+                    if (c.second == ADDR_BDAY && (!bday_parse(v, &y, &m, &d) || !y)) {
+                        v = ""; // these programs want a whole date
+                    }
+                    row << csvField(QString::fromUtf8(v));
                 }
                 out += row.join(',') + "\r\n";
             }
