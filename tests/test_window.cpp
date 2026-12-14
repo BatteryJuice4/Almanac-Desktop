@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPointer>
 #include <QProcess>
 #include <QPushButton>
@@ -29,9 +30,11 @@
 #include <QTreeWidget>
 #include <functional>
 
+#include "bookstab.h"
 #include "finder.h"
 #include "history.h"
 #include "mainwindow.h"
+#include "picturestab.h"
 #include "backup.h"
 #include "cleanup.h"
 #include "printout.h"
@@ -127,6 +130,20 @@ class TestWindow : public QObject
         child<QCalendarWidget>(w, "calendar")->setSelectedDate(d);
     }
 
+    // A picture the Sketch Pad's way: 240 x 200, with its time inside.
+    static void sketch(const QString &path, const QString &made, Qt::GlobalColor ink)
+    {
+        QImage img(240, 200, QImage::Format_RGB32);
+        img.fill(Qt::white);
+        QPainter p(&img);
+        p.setPen(QPen(ink, 3));
+        p.drawEllipse(40, 30, 150, 120);
+        p.end();
+        img.setText("Creation Time", made);
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QVERIFY(img.save(path));
+    }
+
   private slots:
     void initTestCase()
     {
@@ -168,6 +185,93 @@ class TestWindow : public QObject
             "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:c1\r\nN:Lind;Eva;;;\r\nFN:Eva Lind\r\nORG:Caf\xc3\xa9 Orkney\r\nEND:VCARD\r\n");
         put(card_ + "/PDA/todo.json", "[{\"id\":\"t1\",\"text\":\"Buy cafe filters\",\"priority\":2}]");
         put(card_ + "/PDA/memos/0001.md", "Shopping\nmilk\n");
+    }
+
+    void pictures()
+    {
+        const QString pda = card_ + "/PDA/";
+        sketch(pda + "sketches/0001.png", "2026-12-01 09:00", Qt::black);
+        sketch(pda + "sketches/0002.png", "2026-12-10 18:30", Qt::red);
+        QImage photo(640, 480, QImage::Format_RGB32);
+        photo.fill(Qt::darkCyan);
+        QDir().mkpath(pda + "photos");
+        QVERIFY(photo.save(pda + "photos/2026-12-05_120000.jpg"));
+        put(pda + "photos/broken.jpg", "not a picture");
+        put(pda + "photos/notes.txt", "left out");
+        MainWindow w;
+        openDay(w, QDate(2026, 12, 8));
+        w.findChild<QTabWidget *>()->setCurrentIndex(4);
+        auto *list = child<QListWidget>(w, "pictures");
+        auto *which = child<QComboBox>(w, "pictures-which");
+        auto *view = child<PictureView>(w, "picture");
+        QCOMPARE(list->count(), 4);
+        QStringList order; // newest first: by the times inside them, not the files'
+        for (int i = 0; i < 4; i++) {
+            order << list->item(i)->toolTip();
+        }
+        order.removeAll("broken.jpg"); // (its file was made just now)
+        QCOMPARE(order, QStringList({"0002.png", "2026-12-05_120000.jpg", "0001.png"}));
+        for (int i = 0; i < 4; i++) {
+            list->setCurrentRow(i);
+            QCOMPARE(view->image().isNull(), list->item(i)->toolTip() == "broken.jpg");
+        }
+        which->setCurrentIndex(2);
+        QCOMPARE(list->count(), 2);
+        which->setCurrentIndex(1);
+        QCOMPARE(list->count(), 2);
+        QCOMPARE(view->image().size(), QSize(240, 200));
+        QCOMPARE(w.statusBar()->currentMessage(), QString("2 sketches"));
+        which->setCurrentIndex(0);
+        QTRY_VERIFY(list->item(3)->icon().pixmap(96, 80).toImage().pixelColor(48, 40).alpha() > 0);
+        static_cast<Tab *>(w.findChild<QTabWidget *>()->currentWidget())->reveal(pda + "sketches/0002.png");
+        shot(w, "pictures");
+    }
+
+    void books()
+    {
+        // names as the card and the device take them
+        QCOMPARE(BooksTab::cardName("Who? What: A/B.epub"), QString("Who_ What_ A_B.epub"));
+        const QString longest = BooksTab::cardName(QString("\u00e9").repeated(80) + ".txt");
+        QVERIFY(longest.endsWith(".txt"));
+        QVERIFY(longest.toUtf8().size() < HAL_FS_NAME_MAX);
+        QVERIFY(BooksTab::isBook("a.TXT") && BooksTab::isBook("b.xhtml") && !BooksTab::isBook("c.pdf") && !BooksTab::isBook(".md"));
+
+        const QString dir = card_ + "/PDA/books/";
+        put(dir + "Fern.txt", QByteArray(1000, 'a'));
+        put(dir + "bookmarks/Fern.txt.json", "{\"at\": 250, \"marks\": [{\"at\": 100, \"name\": \"x\"}]}");
+        put(tmp_.path() + "/in/Moss.md", "# Moss\n");
+        put(tmp_.path() + "/in/Fern.txt", "new");
+        put(tmp_.path() + "/in/scan.pdf", "%PDF");
+        MainWindow w;
+        openDay(w, QDate(2026, 12, 8));
+        w.findChild<QTabWidget *>()->setCurrentIndex(5);
+        auto *tab = w.findChild<BooksTab *>();
+        auto *list = child<QTreeWidget>(w, "books");
+        QCOMPARE(list->topLevelItemCount(), 1);
+        QCOMPARE(list->topLevelItem(0)->text(3), QString("25 %"));
+        tab->add({tmp_.path() + "/in/Moss.md", dir + "Fern.txt"}); // the card's own: left alone
+        QCOMPARE(list->topLevelItemCount(), 2);
+        QCOMPARE(get(dir + "Moss.md"), QByteArray("# Moss\n"));
+        QCOMPARE(list->topLevelItem(1)->text(1), QString("Markdown"));
+        // one that is there is asked about, and what Reader can't open is said
+        then([](QDialog *d) { press(d, "No"); });
+        tab->add({tmp_.path() + "/in/Fern.txt"});
+        QCOMPARE(get(dir + "Fern.txt").size(), 1000);
+        then([](QDialog *d) { press(d, "Yes"); });
+        tab->add({tmp_.path() + "/in/Fern.txt"});
+        QCOMPARE(get(dir + "Fern.txt"), QByteArray("new"));
+        QString said;
+        then([&said](QDialog *d) {
+            said = qobject_cast<QMessageBox *>(d)->text();
+            d->close();
+        });
+        tab->add({tmp_.path() + "/in/scan.pdf"});
+        QVERIFY(said.contains("scan.pdf"));
+        QCOMPARE(list->topLevelItemCount(), 2);
+        shot(w, "books");
+        // the records are read again after a tab that has none
+        w.findChild<QTabWidget *>()->setCurrentIndex(3);
+        QCOMPARE(w.findChild<QTabWidget *>()->currentWidget()->findChild<QListWidget *>()->count(), 1);
     }
 
     // What the editor makes is what the device's rules say.

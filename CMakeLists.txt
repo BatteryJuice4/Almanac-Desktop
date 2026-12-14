@@ -67,6 +67,8 @@ add_library(almanac_ui STATIC
     src/contactstab.cpp
     src/todotab.cpp
     src/memotab.cpp
+    src/picturestab.cpp
+    src/bookstab.cpp
     src/sync.cpp
     src/backup.cpp
     src/apps.cpp

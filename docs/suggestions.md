@@ -2,8 +2,8 @@
 
 Ideas for Almanac Desktop that came up while working, which need the user's yes first: they
 are big, cost money, reach the network, or change a file format. **Nothing here is built.** The user went over the list on
-2026-12-12 (the OS's `docs/decisions.md`): downloads, the week view, and books, sketches and photos
-are agreed and come in that order; the rest is for later. The
+2026-12-12 (the OS's `docs/decisions.md`): what was agreed then is built (books, sketches and photos
+last, 2026-12-14); the rest is for later. The
 OS's and Studio's are in those repositories' own `docs/suggestions.md`. The week view, contact clean-up, printing and what
 changed day by day (4, 6, 7 and 8) were built on 2026-12-13.
 
@@ -29,15 +29,14 @@ without a click.
 **My advice:** offer it (a bar at the top, "Almanac connected. Sync?") without a tray icon
 first. Wait until USB sync has been tried on the real device.
 
-## 3. The rest of the card (2026-12-12)
+## 3. The rest of the card (2026-12-12; books, sketches and photos done 2026-12-14)
 
-The card also holds sketches, photos, voice memos, expenses, texts, GPS tracks and books. The
-app could show them in a **Files** tab: look at pictures, play recordings, see expenses as a
-table, drop books in. Reading only, except for adding books, at first.
+Still only on the device: voice memos, expenses, texts and GPS tracks. The app could play the
+recordings and show the rest as tables, reading only at first.
 
-**Needs your yes for:** the size of it (about as much as what the app does now), and Qt
-Multimedia for sound, a new library to record in the licence notes.
-**My advice:** books, sketches and photos first, which need no new library.
+**Needs your yes for:** Qt Multimedia for sound, a new library to record in the licence notes and in
+the downloads (several MB).
+**My advice:** expenses and texts first, which need no new library.
 
 ## 5. Google, iCloud or a CalDAV server directly (2026-12-12)
 

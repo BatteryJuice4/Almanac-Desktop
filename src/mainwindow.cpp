@@ -41,6 +41,7 @@
 #include <memory>
 
 #include "backup.h"
+#include "bookstab.h"
 #include "changes.h"
 #include "cleanup.h"
 #include "devicepicker.h"
@@ -56,6 +57,7 @@
 #include "card.h"
 #include "contactstab.h"
 #include "memotab.h"
+#include "picturestab.h"
 #include "sync.h"
 #include "theme.h"
 #include "todotab.h"
@@ -65,10 +67,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     setWindowTitle(tr("Almanac Desktop"));
     tabs_ = new QTabWidget(this);
     Tab *pages[] = {new CalendarTab(tabs_), new ContactsTab(tabs_), new TodoTab(tabs_),
-                    new MemoTab(tabs_)};
+                    new MemoTab(tabs_), new PicturesTab(tabs_), new BooksTab(tabs_)};
     const char *names[] = {QT_TR_NOOP("Date Book"), QT_TR_NOOP("Address"), QT_TR_NOOP("To Do"),
-                           QT_TR_NOOP("Memos")};
-    for (int i = 0; i < 4; i++) {
+                           QT_TR_NOOP("Memos"), QT_TR_NOOP("Pictures"), QT_TR_NOOP("Books")};
+    for (int i = 0; i < int(std::size(pages)); i++) {
         tabs_->addTab(pages[i], tr(names[i]));
         connect(pages[i], &Tab::touched, this, &MainWindow::showUndo);
         connect(pages[i], &Tab::status, this,

@@ -60,6 +60,10 @@ offered a fresh `PDA/` folder), work on it, and use **File ▸ Sync with Card**
 (Ctrl+Shift+S) with the device's card mounted (USB sync, or a card reader). Changes go
 both ways (`src/sync.cpp`):
 
+- **Pictures**: the sketches, photos and pictures of the screen on the card, newest first; copy
+  one, save copies, or open it in the PC's own program.
+- **Books**: what Reader has, and how far each was read. Drop books on it (or **Add Books…**) to put
+  them on the card: text, Markdown, EPUB, web pages. Nothing is replaced without asking.
 - Before anything is written, a list shows **what the sync will do**: what is deleted and
   where, what was changed on both sides, and what is copied each way. Cancel leaves both
   sides as they are. **File ▸ Show Changes before Syncing** turns the list off and on.

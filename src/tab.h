@@ -1,7 +1,10 @@
 // tab.h — one app's page in the main window.
 #pragma once
 
+#include <QFile>
+#include <QFileInfo>
 #include <QLabel>
+#include <QSaveFile>
 #include <QSettings>
 #include <QWidget>
 
@@ -20,6 +23,33 @@ inline bool hidesPrivate()
 inline QString withHidden(const QString &counted, int hidden)
 {
     return hidden ? QObject::tr("%1, %2 private ones hidden").arg(counted).arg(hidden) : counted;
+}
+
+// Copies a file off the card to where the user said (who agreed to replace what is there).
+// Empty, or why it could not.
+inline QString copyOut(const QString &from, const QString &to)
+{
+    if (QFileInfo(to).exists() && QFileInfo(to).canonicalFilePath() == QFileInfo(from).canonicalFilePath()) {
+        return {}; // onto itself
+    }
+    QFile in(from);
+    QSaveFile out(to);
+    if (!in.open(QIODevice::ReadOnly)) {
+        return in.errorString();
+    }
+    if (!out.open(QIODevice::WriteOnly)) {
+        return out.errorString();
+    }
+    while (!in.atEnd()) {
+        const QByteArray part = in.read(1 << 20);
+        if (part.isEmpty()) {
+            return in.errorString();
+        }
+        if (out.write(part) != part.size()) {
+            return out.errorString();
+        }
+    }
+    return out.commit() ? QString() : out.errorString();
 }
 
 class Tab : public QWidget

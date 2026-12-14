@@ -87,6 +87,8 @@ os/         the Almanac OS repo (submodule, pinned)
       A new list or bulk delete must ask it: what isn't shown isn't deleted.
 - [x] A week with hours, printing, contact clean-up, what changed between backups, birthdays and
       repeating to-dos (2026-12-13, the user's yes to all the ideas of that day).
+- [x] Pictures (sketches, photos) and Books tabs (2026-12-14, `src/picturestab.cpp`, `src/bookstab.cpp`):
+      looking, copying out, and adding books; nothing there is changed or deleted.
 - [x] Two-way sync with the card, keeping both copies on a conflict (2026-11-24).
 - [x] Backup and restore of the card's `PDA/` folder (2026-11-24, `src/backup.cpp`).
 - [x] Install Lua apps (`.pda`) and firmware updates (UF2) (2026-11-24, `src/apps.cpp`,
