@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProcess>
 #include <QPushButton>
 #include <QScrollBar>
@@ -135,6 +136,21 @@ class TestWindow : public QObject
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tmp_.path());
         QSettings::setDefaultFormat(QSettings::IniFormat);
         Theme::apply(Theme::Dark);
+        // a dialog nobody answers would hold a test for Qt's five minutes: say what it is and close it
+        auto *watch = new QTimer(this);
+        connect(watch, &QTimer::timeout, this, [last = QPointer<QWidget>(), ticks = 0]() mutable {
+            QWidget *w = QApplication::activeModalWidget();
+            ticks = w && w == last ? ticks + 1 : 0;
+            last = w;
+            if (ticks < 20) {
+                return;
+            }
+            const auto *box = qobject_cast<QMessageBox *>(w);
+            QTest::qFail(qPrintable("a dialog was left open: " + w->windowTitle() + (box ? ": " + box->text() : QString())), __FILE__, __LINE__);
+            ticks = 0;
+            w->close();
+        });
+        watch->start(1000);
     }
 
     void init()

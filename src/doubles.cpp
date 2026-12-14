@@ -425,6 +425,7 @@ bool joinContacts(const Double &d, const QStringList &fields, QString *why)
         return false;
     }
     if (!move.isEmpty()) {
+        c.useFolder({}); // the list keeps its file open, and Windows won't replace an open one
         const bool moved = addLines(d.uidA, move);
         c.use(Card::Address, true);
         if (!moved) {
