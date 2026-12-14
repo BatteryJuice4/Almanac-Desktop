@@ -1,5 +1,5 @@
 The companion app for the Almanac handheld: view and edit the date book, contacts, to-dos and
-memos on its card, sync, back up, and install apps.
+memos on its card, look at its sketches and photos, add books, sync, back up, and install apps.
 
 | System | File | |
 |---|---|---|
