@@ -101,5 +101,5 @@ os/         the Almanac OS repo (submodule, pinned)
       (github.com/BatteryJuice4/Almanac-Desktop, public), tests pass on all three; artifacts: Windows folder with Qt,
       macOS `.dmg`, unsigned. Not yet run by a person on Windows or a Mac.
 - [ ] Downloads (user, 2026-12-12): `packaging/`, made and started by every CI run; a `v*` tag puts
-      them on a draft release. The AppImage was made and started on this PC. No release
-      yet. (The OS repo is public since 2026-12-12: who gets the app can get all its source.)
+      them on a draft release. The AppImage was made and started on this PC. The first release
+      is a draft on GitHub (2026-12-14; the user publishes it). (The OS repo is public since 2026-12-12: who gets the app can get all its source.)
