@@ -538,7 +538,7 @@ void ChangesDialog::showRecord()
     back_->setEnabled(false);
     if (n < 0) {
         info_->setText(moments_.size() < 2 ? tr("There is no backup to compare with yet. File ▸ Back Up Card makes one, and the "
-                                                "Almanac makes its own at night (Settings ▸ Options ▸ Backup).")
+                                                "Almanac makes its own at night (Settings ▸ Backup).")
                        : days_->count() ? tr("Choose a record to see whether it can be taken back.")
                                         : tr("Nothing has changed since the oldest backup."));
         return;
