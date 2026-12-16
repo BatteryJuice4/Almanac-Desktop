@@ -104,7 +104,9 @@ bool LinkSync::saveState()
 
 bool LinkSync::firstSync() const
 {
-    return Sync(pc_, mirror(), basePath()).firstSync();
+    Sync s(pc_, mirror(), basePath());
+    s.recordsOnly();
+    return s.firstSync();
 }
 
 bool LinkSync::mergeNext() const
@@ -114,7 +116,9 @@ bool LinkSync::mergeNext() const
 
 QStringList LinkSync::unfamiliarKinds()
 {
-    return Sync(pc_, mirror(), basePath()).unfamiliarKinds();
+    Sync s(pc_, mirror(), basePath());
+    s.recordsOnly();
+    return s.unfamiliarKinds();
 }
 
 // ---- Requests ------------------------------------------------------------------------
@@ -406,7 +410,9 @@ bool LinkSync::push(Kind k, const Recs &before, const Recs &after, SyncResult *r
 
 SyncResult LinkSync::plan(bool merge)
 {
-    return Sync(pc_, mirror(), basePath()).plan(merge);
+    Sync s(pc_, mirror(), basePath());
+    s.recordsOnly();
+    return s.plan(merge);
 }
 
 SyncResult LinkSync::run(bool merge, const Progress &progress)
@@ -420,6 +426,7 @@ SyncResult LinkSync::run(bool merge, const Progress &progress)
     }
     Card::instance().useFolder({});
     Sync sync(pc_, mirror(), basePath());
+    sync.recordsOnly();
     res = sync.run(merge);
 
     bool sentAll = true;

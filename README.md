@@ -70,6 +70,10 @@ both ways (`src/sync.cpp`):
   (Over Bluetooth the Almanac is read first, then the list is shown.)
 - Records are matched by their stable IDs (contacts and events by UID, to-dos by `"id"`,
   memos by file name). Records without an ID are given one first, on each side.
+- **Mail and texts** go along too (USB sync only: the Bluetooth link has no such kinds): every
+  file of Mail's folders (`PDA/mail/`, a `.eml` per message and each folder's state) and each
+  text in `PDA/sms/messages.jsonl`, so the PC keeps a copy any mail program can open. Only the
+  device writes them: when both sides changed one, the card's copy is kept.
 - A record changed or added on one side is copied to the other; one deleted on one side
   and untouched on the other is deleted there too; one deleted on one side but changed on
   the other comes back.

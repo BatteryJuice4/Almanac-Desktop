@@ -7,7 +7,10 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QDirIterator>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QList>
 #include <QMap>
 #include <QObject>
@@ -20,12 +23,23 @@
 
 #include "card.h"
 
+extern "C" {
+#include "os/mime.h"
+}
+
 namespace rec
 {
 
-enum Kind { KMemo, KContact, KEvent, KTodo, KCount };
-inline const char *const kKindName[KCount] = {"memo", "contact", "event", "todo"};
-inline const char *const kKindLabel[KCount] = {"Memos", "Address", "Date Book", "To Do"};
+// The records (up to KCount) are what every sync and the change lists know. Mail and texts
+// come after: only the USB sync copies them (the PDA Link has no such kinds).
+//   KMail: every file under PDA/mail/ (messages as .eml, each folder's state.json), its ID
+//          the path below PDA/mail/, its Rec::text the file's path (read when copied).
+//          The PC never changes mail, so a conflict keeps the card's copy.
+//   KText: each line of PDA/sms/messages.jsonl, its ID from who, when, which way and
+//          the text (so a text read on the device is the same text, changed).
+enum Kind { KMemo, KContact, KEvent, KTodo, KCount, KMail = KCount, KText, KAll };
+inline const char *const kKindName[KAll] = {"memo", "contact", "event", "todo", "mail", "text"};
+inline const char *const kKindLabel[KAll] = {"Memos", "Address", "Date Book", "To Do", "Mail", "Messages"};
 
 struct Rec {
     QByteArray text;
@@ -52,6 +66,16 @@ inline QByteArray hashOf(const QByteArray &text)
 inline QString memoDir(const QString &root)
 {
     return root + "/PDA/memos";
+}
+
+inline QString mailDir(const QString &root)
+{
+    return root + "/PDA/mail";
+}
+
+inline QString textsFile(const QString &root)
+{
+    return root + "/PDA/sms/messages.jsonl";
 }
 
 // Runs an export-style call (index, buffer, cap -> length or -1 if it does not fit) with
@@ -82,6 +106,12 @@ class Side
         out->clear();
         if (k == KMemo) {
             return listMemos(out);
+        }
+        if (k == KMail) {
+            return listMail(out, why);
+        }
+        if (k == KText) {
+            return listTexts(out, why);
         }
         Card &c = Card::instance();
         c.useFolder(root_);
@@ -139,6 +169,12 @@ class Side
         }
         if (k == KMemo) {
             return applyMemos(ops, why);
+        }
+        if (k == KMail) {
+            return applyMail(ops, why);
+        }
+        if (k == KText) {
+            return applyTexts(ops, why);
         }
         Card &c = Card::instance();
         c.useFolder(root_);
@@ -286,6 +322,160 @@ class Side
                 *why = QObject::tr("Memos: could not write %1 to %2.").arg(a.first, root_);
                 return false;
             }
+        }
+        return true;
+    }
+
+    // Mail: the files under PDA/mail/<account>/<folder>/ (not the device's caches, which
+    // start with a dot).
+    bool listMail(Recs *out, QString *why)
+    {
+        const QString top = mailDir(root_);
+        QDirIterator it(top, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString path = it.next();
+            const QString id = path.mid(top.size() + 1);
+            if (id.count('/') != 2 || id.startsWith('.') || id.contains("/.")) {
+                continue;
+            }
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly)) {
+                *why = QObject::tr("Mail: %1 could not be read.").arg(path);
+                return false;
+            }
+            QCryptographicHash h(QCryptographicHash::Sha1);
+            QByteArray head;
+            while (!f.atEnd()) {
+                const QByteArray part = f.read(1 << 20);
+                if (part.isEmpty()) {
+                    break;
+                }
+                if (head.size() < 16384) {
+                    head += part.left(16384 - head.size());
+                }
+                h.addData(part);
+            }
+            Rec r;
+            r.text = path.toUtf8();
+            r.hash = h.result().toHex().left(20);
+            r.title = id;
+            mime_summary_t s;
+            if (id.endsWith(".eml") && mime_summary(head.constData(), int(head.size()), &s) == 0 && s.subject[0]) {
+                r.title = QString::fromUtf8(s.subject);
+            }
+            out->insert(id, r);
+        }
+        return true;
+    }
+
+    // Copies each added file from the other side (its Rec::text is the path).
+    bool applyMail(const Ops &ops, QString *why)
+    {
+        const QString top = mailDir(root_);
+        for (const QString &id : ops.remove) {
+            QFile::remove(top + "/" + id);
+        }
+        for (const auto &a : ops.add) {
+            const QString to = top + "/" + a.first;
+            QDir().mkpath(QFileInfo(to).absolutePath());
+            QFile in(QString::fromUtf8(a.second));
+            QSaveFile out(to);
+            bool ok = in.open(QIODevice::ReadOnly) && out.open(QIODevice::WriteOnly);
+            while (ok && !in.atEnd()) {
+                const QByteArray part = in.read(1 << 20);
+                ok = !part.isEmpty() && out.write(part) == part.size();
+            }
+            if (!ok || !out.commit()) {
+                *why = QObject::tr("Mail: could not copy %1 to %2.").arg(a.first, root_);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // A text's ID: who, when, which way and what (not whether it was read or failed).
+    static QString textId(const QJsonObject &o)
+    {
+        const QByteArray key = o.value("num").toString().toUtf8() + '\n' +
+                               QByteArray::number(o.value("time").toInteger()) + '\n' +
+                               (o.value("out").toBool() ? "out" : "in") + '\n' +
+                               o.value("text").toString().toUtf8();
+        return QString::number(o.value("time").toInteger()) + "-" + QString::fromLatin1(hashOf(key).left(12));
+    }
+
+    // Texts: one record per line, in the file's order (`order` gives each ID's place).
+    bool listTexts(Recs *out, QString *why, QStringList *order = nullptr)
+    {
+        QFile f(textsFile(root_));
+        if (!f.exists()) {
+            return true;
+        }
+        if (!f.open(QIODevice::ReadOnly)) {
+            *why = QObject::tr("Messages: %1 could not be read.").arg(f.fileName());
+            return false;
+        }
+        while (!f.atEnd()) {
+            QByteArray line = f.readLine();
+            while (line.endsWith('\n') || line.endsWith('\r')) {
+                line.chop(1);
+            }
+            const QJsonObject o = QJsonDocument::fromJson(line).object();
+            if (o.isEmpty()) {
+                continue; /* the device skips such a line too */
+            }
+            QString id = textId(o);
+            for (int n = 2; out->contains(id); n++) {
+                id = textId(o) + "." + QString::number(n); /* the same text twice in a second */
+            }
+            Rec r;
+            r.text = line;
+            const QString words = o.value("text").toString().simplified();
+            r.title = o.value("num").toString() + ": " + (words.size() > 40 ? words.left(39) + "…" : words);
+            add(out, id, r);
+            if (order) {
+                *order << id;
+            }
+        }
+        return true;
+    }
+
+    // Writes the texts again: those kept in their place, then the added ones, all in time
+    // order (the device keeps the file in the order texts came and went).
+    bool applyTexts(const Ops &ops, QString *why)
+    {
+        Recs have;
+        QStringList order;
+        if (!listTexts(&have, why, &order)) {
+            return false;
+        }
+        for (const QString &id : ops.remove) {
+            have.remove(id);
+        }
+        for (const auto &a : ops.add) {
+            if (!have.contains(a.first)) {
+                order << a.first;
+            }
+            Rec r;
+            r.text = a.second;
+            have.insert(a.first, r);
+        }
+        QList<QPair<qint64, QByteArray>> lines;
+        for (const QString &id : order) {
+            if (have.contains(id)) {
+                const QByteArray t = have.take(id).text;
+                lines << qMakePair(QJsonDocument::fromJson(t).object().value("time").toInteger(), t);
+            }
+        }
+        std::stable_sort(lines.begin(), lines.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+        QDir().mkpath(QFileInfo(textsFile(root_)).absolutePath());
+        QSaveFile f(textsFile(root_));
+        bool ok = f.open(QIODevice::WriteOnly);
+        for (const auto &l : lines) {
+            ok = ok && f.write(l.second + '\n') == l.second.size() + 1;
+        }
+        if (!ok || !f.commit()) {
+            *why = QObject::tr("Messages: could not save %1.").arg(textsFile(root_));
+            return false;
         }
         return true;
     }

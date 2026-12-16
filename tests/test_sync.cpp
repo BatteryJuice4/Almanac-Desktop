@@ -185,6 +185,37 @@ int main(int argc, char **argv)
     CHECK(odd.contains("Memos"));
     CHECK(Sync(s_pc, s_card, s_base).unfamiliarKinds().isEmpty());
 
+    // ---- Mail and texts: new ones copied, a text read on the device changes on the PC, a
+    // message deleted on the device goes from the PC, the device's caches stay.
+    const QByteArray eml = "From: Ann <ann@x.org>\r\nSubject: Hedge day\r\n\r\nBring gloves.\r\n";
+    put(s_card, "mail/home/Inbox/41.eml", eml);
+    put(s_card, "mail/home/Inbox/state.json", "{\"uidvalidity\":7,\"unseen\":[41]}");
+    put(s_card, "mail/home/Inbox/.cache", "x");
+    put(s_card, "sms/messages.jsonl",
+        "{\"num\":\"+44770\",\"time\":200,\"unread\":true,\"text\":\"On my way\"}\n"
+        "{\"num\":\"+44770\",\"time\":100,\"out\":true,\"text\":\"Where?\"}\n");
+    put(s_pc, "sms/messages.jsonl", "{\"num\":\"+44111\",\"time\":150,\"text\":\"From the PC copy\"}\n");
+    r = sync();
+    CHECK_EQ(r.toPc, 4); /* the message, state.json, two texts */
+    CHECK_EQ(r.toCard, 1);
+    CHECK(get(s_pc, "mail/home/Inbox/41.eml") == eml);
+    CHECK(get(s_pc, "mail/home/Inbox/.cache").isEmpty());
+    CHECK(r.log.join("\n").contains("Hedge day"));
+    for (const QString &side : {s_pc, s_card}) {
+        const QList<QByteArray> lines = get(side, "sms/messages.jsonl").split('\n');
+        CHECK_EQ(lines.size(), 4); /* three and the last line's end */
+        CHECK(lines[0].contains("Where?") && lines[1].contains("From the PC") && lines[2].contains("On my way"));
+    }
+    CHECK_EQ(sync().changes(), 0);
+    edit(s_card, "sms/messages.jsonl", "\"unread\":true,", "              ");
+    QFile::remove(s_card + "/PDA/mail/home/Inbox/41.eml");
+    r = sync();
+    CHECK_EQ(r.toPc, 1);
+    CHECK_EQ(r.deletedPc, 1);
+    CHECK(!get(s_pc, "sms/messages.jsonl").contains("unread"));
+    CHECK(!QFile::exists(s_pc + "/PDA/mail/home/Inbox/41.eml"));
+    CHECK_EQ(sync().changes(), 0);
+
     std::fprintf(stderr, s_fail ? "test_sync: %d failure(s)\n" : "test_sync: ok\n", s_fail);
     return s_fail ? 1 : 0;
 }

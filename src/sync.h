@@ -12,6 +12,10 @@
 //                                      sides, the PC's copy becomes a new record (new ID)
 //                                      on both sides
 //
+// Mail (every file under PDA/mail/) and texts (each line of PDA/sms/messages.jsonl) are
+// synced the same way, but only the device writes them, so when both sides changed one the
+// card's copy is kept (docs in records.h).
+//
 // A merge (the first sync, or a card that does not look like the last one) has no base:
 // nothing is deleted, records only on one side are copied, different copies of the same
 // record are both kept. All file reading and writing goes through the device's own code
@@ -58,12 +62,24 @@ class Sync
     // there (a different card, or one restored from an old backup): merge instead.
     QStringList unfamiliarKinds();
 
-    // Syncs memos, contacts, events and to-dos. `merge`: never delete (see above).
+    // Only memos, contacts, events and to-dos (the Bluetooth sync: the PDA Link has no
+    // mail or texts). Without it a sync copies Mail's folders and the saved texts too.
+    void recordsOnly()
+    {
+        kinds_ = 4;
+    }
+
+    // Syncs memos, contacts, events, to-dos, mail and texts. `merge`: never delete (see above).
     SyncResult run(bool merge);
     // What run() would do now. Writes nothing on either side.
     SyncResult plan(bool merge);
 
   private:
     SyncResult work(bool merge, bool dry);
+    int kinds() const
+    {
+        return kinds_;
+    }
     QString pc_, card_, baseFile_;
+    int kinds_ = 6; // rec::KAll
 };

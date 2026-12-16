@@ -92,7 +92,7 @@ QMap<int, Base> readBase(const QString &path)
         if (p.size() != 4) {
             continue; /* the header, or a damaged line */
         }
-        for (int k = 0; k < KCount; k++) {
+        for (int k = 0; k < KAll; k++) {
             if (p[0] == kKindName[k]) {
                 base[k].insert(QUrl::fromPercentEncoding(p[1]), {p[2], p[3]});
             }
@@ -135,7 +135,7 @@ QStringList Sync::unfamiliarKinds()
     QStringList out;
     QMap<int, Base> base = readBase(baseFile_);
     Side card(card_);
-    for (int k = 0; k < KCount; k++) {
+    for (int k = 0; k < kinds(); k++) {
         const Base &b = base.value(k);
         Recs recs;
         QString why;
@@ -169,7 +169,7 @@ SyncResult Sync::work(bool merge, bool dry)
     SyncResult res;
     QMap<int, Base> base = readBase(baseFile_);
     Side card(card_), pc(pc_);
-    for (int ki = 0; ki < KCount; ki++) {
+    for (int ki = 0; ki < kinds(); ki++) {
         Kind k = (Kind)ki;
         Recs C, P;
         QString why;
@@ -198,10 +198,16 @@ SyncResult Sync::work(bool merge, bool dry)
             bool cChanged = inC && (!inB || c.hash != b[id].card);
             bool pChanged = inP && (!inB || p.hash != b[id].pc);
             if (inC && inP) {
-                if (c.text == p.text || (!cChanged && !pChanged)) {
+                if (c.hash == p.hash || (!cChanged && !pChanged)) {
                     continue;
                 }
-                if (cChanged && pChanged) { /* both: keep both */
+                if (cChanged && pChanged && (k == KMail || k == KText)) { /* the device's: its copy */
+                    toPc.remove << id;
+                    toPc.add << qMakePair(id, c.text);
+                    res.toPc++;
+                    step(SyncStep::ToPc, c.title);
+                    res.log << QObject::tr("%1: \"%2\" changed on both; the card's copy kept.").arg(label, c.title);
+                } else if (cChanged && pChanged) { /* both: keep both */
                     toPc.remove << id;
                     toPc.add << qMakePair(id, c.text);
                     auto copy = copyOf(k, id, p.text, C, P, &taken);
