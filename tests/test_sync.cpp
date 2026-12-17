@@ -216,6 +216,40 @@ int main(int argc, char **argv)
     CHECK(!QFile::exists(s_pc + "/PDA/mail/home/Inbox/41.eml"));
     CHECK_EQ(sync().changes(), 0);
 
+    // ---- Card apps' files: the manifest's "sync" names them; others and hidden ones stay;
+    // a change goes across, a file changed on both sides is kept twice, a deletion follows.
+    put(s_card, "apps/journal.pda/manifest.json",
+        "{\"name\": \"Journal\", \"sync\": [\"*.md\", \"notes/*.txt\", \"../x\"]}");
+    put(s_card, "apps/other.pda/manifest.json", "{\"name\": \"Other\"}");
+    put(s_card, "appdata/journal/2026-12-16.md", "# Wednesday\n");
+    put(s_card, "appdata/journal/notes/ideas.txt", "boats\n");
+    put(s_card, "appdata/journal/cache.bin", "x");
+    put(s_card, "appdata/journal/.state.md", "x");
+    put(s_card, "appdata/other/data.md", "x");
+    put(s_pc, "appdata/journal/2026-12-15.md", "# Tuesday\n");
+    r = sync();
+    CHECK_EQ(r.toPc, 2);
+    CHECK_EQ(r.toCard, 1);
+    CHECK(get(s_pc, "appdata/journal/notes/ideas.txt") == "boats\n");
+    CHECK(get(s_card, "appdata/journal/2026-12-15.md") == "# Tuesday\n");
+    CHECK(!QFile::exists(s_pc + "/PDA/appdata/journal/cache.bin"));
+    CHECK(!QFile::exists(s_pc + "/PDA/appdata/journal/.state.md"));
+    CHECK(!QFile::exists(s_pc + "/PDA/appdata/other/data.md"));
+    CHECK(r.log.join("\n").contains("Journal: notes/ideas.txt"));
+    CHECK_EQ(sync().changes(), 0);
+    put(s_pc, "appdata/journal/2026-12-16.md", "# Wednesday, on the PC\n");
+    put(s_card, "appdata/journal/2026-12-16.md", "# Wednesday, on the device\n");
+    QFile::remove(s_pc + "/PDA/appdata/journal/notes/ideas.txt");
+    r = sync();
+    CHECK_EQ(r.conflicts, 1);
+    CHECK_EQ(r.deletedCard, 1);
+    for (const QString &side : {s_pc, s_card}) {
+        CHECK(get(side, "appdata/journal/2026-12-16.md") == "# Wednesday, on the device\n");
+        CHECK(get(side, "appdata/journal/2026-12-16-pc.md") == "# Wednesday, on the PC\n");
+    }
+    CHECK(!QFile::exists(s_card + "/PDA/appdata/journal/notes/ideas.txt"));
+    CHECK_EQ(sync().changes(), 0);
+
     std::fprintf(stderr, s_fail ? "test_sync: %d failure(s)\n" : "test_sync: ok\n", s_fail);
     return s_fail ? 1 : 0;
 }

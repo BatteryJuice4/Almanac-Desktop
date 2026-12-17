@@ -14,7 +14,8 @@
 //
 // Mail (every file under PDA/mail/) and texts (each line of PDA/sms/messages.jsonl) are
 // synced the same way, but only the device writes them, so when both sides changed one the
-// card's copy is kept (docs in records.h).
+// card's copy is kept (docs in records.h). Card apps' own files that their manifest's "sync"
+// names (PDA/appdata/<id>/) are synced too; a conflict keeps both (records.h, KApp).
 //
 // A merge (the first sync, or a card that does not look like the last one) has no base:
 // nothing is deleted, records only on one side are copied, different copies of the same
@@ -69,7 +70,8 @@ class Sync
         kinds_ = 4;
     }
 
-    // Syncs memos, contacts, events, to-dos, mail and texts. `merge`: never delete (see above).
+    // Syncs memos, contacts, events, to-dos, mail, texts and card apps' files. `merge`: never
+    // delete (see above).
     SyncResult run(bool merge);
     // What run() would do now. Writes nothing on either side.
     SyncResult plan(bool merge);
@@ -81,5 +83,5 @@ class Sync
         return kinds_;
     }
     QString pc_, card_, baseFile_;
-    int kinds_ = 6; // rec::KAll
+    int kinds_ = 7; // rec::KAll
 };

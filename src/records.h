@@ -9,12 +9,14 @@
 #include <QFile>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QList>
 #include <QMap>
 #include <QObject>
 #include <QPair>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QStringList>
@@ -37,9 +39,13 @@ namespace rec
 //          The PC never changes mail, so a conflict keeps the card's copy.
 //   KText: each line of PDA/sms/messages.jsonl, its ID from who, when, which way and
 //          the text (so a text read on the device is the same text, changed).
-enum Kind { KMemo, KContact, KEvent, KTodo, KCount, KMail = KCount, KText, KAll };
-inline const char *const kKindName[KAll] = {"memo", "contact", "event", "todo", "mail", "text"};
-inline const char *const kKindLabel[KAll] = {"Memos", "Address", "Date Book", "To Do", "Mail", "Messages"};
+//   KApp:  card apps' own files that their manifest's "sync" names (["*.md", "notes/*.txt"]),
+//          under PDA/appdata/<id>/; its ID "<id>/<path>", its Rec::text the file's path.
+//          Both sides change them, so a conflict keeps both (the PC's as "<name>-pc.<ext>").
+enum Kind { KMemo, KContact, KEvent, KTodo, KCount, KMail = KCount, KText, KApp, KAll };
+inline const char *const kKindName[KAll] = {"memo", "contact", "event", "todo", "mail", "text", "appfile"};
+inline const char *const kKindLabel[KAll] = {"Memos", "Address", "Date Book", "To Do", "Mail", "Messages",
+                                             "App files"};
 
 struct Rec {
     QByteArray text;
@@ -78,6 +84,47 @@ inline QString textsFile(const QString &root)
     return root + "/PDA/sms/messages.jsonl";
 }
 
+inline QString appDataDir(const QString &root)
+{
+    return root + "/PDA/appdata";
+}
+
+// A card app whose manifest says "sync": its name and the patterns of its files to sync.
+struct AppSync {
+    QString name;
+    QList<QRegularExpression> files; // matched against the path below PDA/appdata/<id>/
+};
+
+// The card's apps that sync files (PDA/apps/<id>.pda/manifest.json), by app id. A pattern
+// is a path relative to the app's folder with * and ? ('*' stops at '/'); others are left out.
+inline QMap<QString, AppSync> readAppSync(const QString &cardRoot)
+{
+    QMap<QString, AppSync> out;
+    QDir apps(cardRoot + "/PDA/apps");
+    for (const QString &dir : apps.entryList({"*.pda"}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QFile f(apps.filePath(dir + "/manifest.json"));
+        if (!f.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        AppSync a;
+        a.name = o.value("name").toString(dir.chopped(4));
+        for (const QJsonValue &v : o.value("sync").toArray()) {
+            const QString p = v.toString();
+            if (p.isEmpty() || p.startsWith('/') || p.contains("..") || p.contains('\\') ||
+                p.startsWith('.') || p.contains("/.")) {
+                continue;
+            }
+            a.files << QRegularExpression(QRegularExpression::wildcardToRegularExpression(
+                p, QRegularExpression::DefaultWildcardConversion));
+        }
+        if (!a.files.isEmpty()) {
+            out.insert(dir.chopped(4), a);
+        }
+    }
+    return out;
+}
+
 // Runs an export-style call (index, buffer, cap -> length or -1 if it does not fit) with
 // a growing buffer.
 inline QByteArray exportWith(const std::function<int(char *, int)> &fn)
@@ -96,6 +143,12 @@ inline QByteArray exportWith(const std::function<int(char *, int)> &fn)
 class Side
 {
   public:
+    // Which card apps' files KApp syncs (readAppSync of the card), the same for both sides.
+    void setAppSync(const QMap<QString, AppSync> &apps)
+    {
+        apps_ = apps;
+    }
+
     explicit Side(const QString &root) : root_(root) {}
 
     // Lists one kind. `normalize`: first give records without a stored ID one, and save
@@ -112,6 +165,9 @@ class Side
         }
         if (k == KText) {
             return listTexts(out, why);
+        }
+        if (k == KApp) {
+            return listAppFiles(out, why);
         }
         Card &c = Card::instance();
         c.useFolder(root_);
@@ -175,6 +231,9 @@ class Side
         }
         if (k == KText) {
             return applyTexts(ops, why);
+        }
+        if (k == KApp) {
+            return copyFiles(appDataDir(root_), ops, kKindLabel[KApp], why);
         }
         Card &c = Card::instance();
         c.useFolder(root_);
@@ -368,14 +427,85 @@ class Side
         return true;
     }
 
-    // Copies each added file from the other side (its Rec::text is the path).
-    bool applyMail(const Ops &ops, QString *why)
+    // A file's checksum (SHA-1, as hashOf); the first `headCap` bytes into head if asked.
+    static bool fileHash(const QString &path, QByteArray *hash, QByteArray *head = nullptr, int headCap = 0)
     {
-        const QString top = mailDir(root_);
-        for (const QString &id : ops.remove) {
-            QFile::remove(top + "/" + id);
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) {
+            return false;
         }
+        QCryptographicHash h(QCryptographicHash::Sha1);
+        while (!f.atEnd()) {
+            const QByteArray part = f.read(1 << 20);
+            if (part.isEmpty()) {
+                break;
+            }
+            if (head && head->size() < headCap) {
+                *head += part.left(headCap - head->size());
+            }
+            h.addData(part);
+        }
+        *hash = h.result().toHex().left(20);
+        return true;
+    }
+
+    bool listAppFiles(Recs *out, QString *why)
+    {
+        const QString top = appDataDir(root_);
+        for (auto a = apps_.begin(); a != apps_.end(); ++a) {
+            const QString dir = top + "/" + a.key();
+            QDirIterator it(dir, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QString path = it.next();
+                const QString rel = path.mid(dir.size() + 1);
+                if (rel.startsWith('.') || rel.contains("/.")) {
+                    continue;
+                }
+                bool wanted = false;
+                for (const QRegularExpression &re : a->files) {
+                    wanted = wanted || re.match(rel).hasMatch();
+                }
+                if (!wanted) {
+                    continue;
+                }
+                Rec r;
+                if (!fileHash(path, &r.hash)) {
+                    *why = QObject::tr("App files: %1 could not be read.").arg(path);
+                    return false;
+                }
+                r.text = path.toUtf8();
+                r.title = a->name + ": " + rel;
+                out->insert(a.key() + "/" + rel, r);
+            }
+        }
+        return true;
+    }
+
+    // Copies each added file (its Rec::text is the path), below top. Copies from this side
+    // itself come first (a conflict's "-pc" copy of a file that is then replaced), then the
+    // removals, then the files from the other side.
+    bool copyFiles(const QString &top, const Ops &ops, const char *label, QString *why)
+    {
+        const QString own = QDir(root_).absolutePath() + "/";
+        QList<QPair<QString, QByteArray>> adds;
         for (const auto &a : ops.add) {
+            if (QFileInfo(QString::fromUtf8(a.second)).absoluteFilePath().startsWith(own)) {
+                adds.prepend(a);
+            } else {
+                adds.append(a);
+            }
+        }
+        int ownCount = 0;
+        for (const auto &a : adds) {
+            ownCount += QFileInfo(QString::fromUtf8(a.second)).absoluteFilePath().startsWith(own);
+        }
+        for (int i = 0; i < adds.size(); i++) {
+            if (i == ownCount) {
+                for (const QString &id : ops.remove) {
+                    QFile::remove(top + "/" + id);
+                }
+            }
+            const auto &a = adds[i];
             const QString to = top + "/" + a.first;
             QDir().mkpath(QFileInfo(to).absolutePath());
             QFile in(QString::fromUtf8(a.second));
@@ -386,11 +516,22 @@ class Side
                 ok = !part.isEmpty() && out.write(part) == part.size();
             }
             if (!ok || !out.commit()) {
-                *why = QObject::tr("Mail: could not copy %1 to %2.").arg(a.first, root_);
+                *why = QObject::tr("%1: could not copy %2 to %3.").arg(QObject::tr(label), a.first, root_);
                 return false;
             }
         }
+        if (ownCount == adds.size()) {
+            for (const QString &id : ops.remove) {
+                QFile::remove(top + "/" + id);
+            }
+        }
         return true;
+    }
+
+    // Copies each added file from the other side (its Rec::text is the path).
+    bool applyMail(const Ops &ops, QString *why)
+    {
+        return copyFiles(mailDir(root_), ops, "Mail", why);
     }
 
     // A text's ID: who, when, which way and what (not whether it was read or failed).
@@ -481,6 +622,7 @@ class Side
     }
 
     QString root_;
+    QMap<QString, AppSync> apps_; // KApp: the card apps that sync files
 };
 
 } // namespace rec

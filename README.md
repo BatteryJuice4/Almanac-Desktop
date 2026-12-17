@@ -74,6 +74,9 @@ both ways (`src/sync.cpp`):
   file of Mail's folders (`PDA/mail/`, a `.eml` per message and each folder's state) and each
   text in `PDA/sms/messages.jsonl`, so the PC keeps a copy any mail program can open. Only the
   device writes them: when both sides changed one, the card's copy is kept.
+- **App files** (USB sync only): the files a card app names in its manifest's `"sync"`
+  (`["*.md", "notes/*.txt"]`, in `PDA/appdata/<id>/`), so they can be edited on the PC too.
+  A file changed on both sides is kept twice, the PC's as `<name>-pc.<ext>`.
 - A record changed or added on one side is copied to the other; one deleted on one side
   and untouched on the other is deleted there too; one deleted on one side but changed on
   the other comes back.

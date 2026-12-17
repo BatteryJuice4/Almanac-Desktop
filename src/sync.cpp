@@ -54,6 +54,18 @@ QByteArray newId()
 QPair<QString, QByteArray> copyOf(Kind k, const QString &id, const QByteArray &text,
                                   const Recs &a, const Recs &b, QSet<QString> *taken)
 {
+    if (k == KApp) { /* "<id>/<path>": the PC's copy as "<name>-pc.<ext>", unused on both sides */
+        const int slash = id.lastIndexOf('/'), dot = id.lastIndexOf('.');
+        const bool ext = dot > slash + 1;
+        const QString stem = ext ? id.left(dot) : id, tail = ext ? id.mid(dot) : QString();
+        for (int n = 1;; n++) {
+            QString name = stem + (n == 1 ? QString("-pc") : QString("-pc%1").arg(n)) + tail;
+            if (!a.contains(name) && !b.contains(name) && !taken->contains(name)) {
+                taken->insert(name);
+                return {name, text};
+            }
+        }
+    }
     if (k == KMemo) {
         QString stem = id.left(id.size() - 3);
         for (int n = 1;; n++) {
@@ -135,6 +147,7 @@ QStringList Sync::unfamiliarKinds()
     QStringList out;
     QMap<int, Base> base = readBase(baseFile_);
     Side card(card_);
+    card.setAppSync(readAppSync(card_));
     for (int k = 0; k < kinds(); k++) {
         const Base &b = base.value(k);
         Recs recs;
@@ -169,6 +182,9 @@ SyncResult Sync::work(bool merge, bool dry)
     SyncResult res;
     QMap<int, Base> base = readBase(baseFile_);
     Side card(card_), pc(pc_);
+    const QMap<QString, AppSync> apps = readAppSync(card_); /* the card's apps say which files */
+    card.setAppSync(apps);
+    pc.setAppSync(apps);
     for (int ki = 0; ki < kinds(); ki++) {
         Kind k = (Kind)ki;
         Recs C, P;
