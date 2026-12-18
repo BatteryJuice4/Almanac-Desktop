@@ -155,6 +155,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
         connect(&d, &DavAccountsDialog::syncRequested, this, [this] { syncAccounts(); });
         d.exec();
     });
+    unlockAct_ = new QAction(tr("&Unlock Private Records…"), this);
+    unlockAct_->setObjectName("unlock-private");
+    unlockAct_->setShortcut(QKeySequence(tr("Ctrl+L")));
+    unlockAct_->setToolTip(tr("Show and edit the private records encrypted on the card, with the "
+                              "Almanac's Security password or its recovery code"));
+    connect(unlockAct_, &QAction::triggered, this, [this] { unlockPrivate(); });
+    lockAct_ = new QAction(tr("&Lock Private Records"), this);
+    lockAct_->setObjectName("lock-private");
+    lockAct_->setToolTip(tr("Forget the key: the encrypted records are shut again"));
+    connect(lockAct_, &QAction::triggered, this, [this] { lockPrivate(); });
     importAct_ = new QAction(tr("&Import…"), this);
     importAct_->setShortcut(QKeySequence(tr("Ctrl+I")));
     importAct_->setToolTip(tr("Add calendars, contacts, tasks or text files from Google, Outlook, "
@@ -228,6 +238,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addAction(wifiPickAct);
     file->addAction(davAct_);
     file->addAction(davListAct);
+    file->addSeparator();
+    file->addAction(unlockAct_);
+    file->addAction(lockAct_);
     auto *showAct = file->addAction(tr("Show C&hanges before Syncing"));
     showAct->setObjectName("sync-preview");
     showAct->setCheckable(true);
@@ -312,6 +325,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
         }
     });
     menuBar()->addMenu(tr("&Help"))->addAction(about);
+    sealLabel_ = new QLabel(this);
+    sealLabel_->setObjectName("seal-state");
+    sealLabel_->setVisible(false);
+    statusBar()->addPermanentWidget(sealLabel_);
+    showSeal();
     QToolBar *tb = addToolBar(tr("Main"));
     tb->setObjectName("main");
     tb->setMovable(false);
@@ -579,6 +597,7 @@ bool MainWindow::openCard(const QString &folder, bool ask)
     cleanAct_->setEnabled(true);
     changesAct_->setEnabled(true);
     find_->setEnabled(true);
+    showSeal();
     lastTab_ = tabs_->currentIndex();
     static_cast<Tab *>(tabs_->currentWidget())->activate(true);
     return true;
@@ -1613,11 +1632,61 @@ void MainWindow::chooseCard()
     }
 }
 
+// Encrypted private records (the OS's docs/private.md): the device's own code opens them once the
+// key is unlocked here, and seals them again as they are saved. The key stays in memory only.
+void MainWindow::showSeal()
+{
+    const bool on = Card::instance().isOpen() && seal_enabled();
+    unlockAct_->setVisible(on && !seal_ready());
+    lockAct_->setVisible(on && seal_ready());
+    sealLabel_->setText(!on ? QString() : seal_ready() ? tr("Private records unlocked") : tr("🔒 Private records locked"));
+    sealLabel_->setVisible(on);
+}
+
+void MainWindow::unlockPrivate()
+{
+    if (!Card::instance().isOpen() || !seal_enabled() || seal_ready() || !leaveTab()) {
+        showSeal();
+        return;
+    }
+    QString note = tr("The private records on this card are encrypted. Type the Almanac's Security password, "
+                      "or the 24-letter recovery code:");
+    for (;;) {
+        bool ok = false;
+        const QString pw = QInputDialog::getText(this, tr("Unlock Private Records"), note, QLineEdit::Password, {}, &ok);
+        if (!ok || pw.isEmpty()) {
+            return;
+        }
+        const QByteArray p = pw.toUtf8();
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const bool opened = seal_unlock_password(p.constData()) || seal_unlock_code(p.constData());
+        QApplication::restoreOverrideCursor();
+        if (opened) {
+            break;
+        }
+        note = tr("That does not open them. Type the Security password, or the recovery code:");
+    }
+    showSeal();
+    statusBar()->showMessage(tr("Private records unlocked until you lock them or close Almanac Desktop."), 5000);
+    reload();
+}
+
+void MainWindow::lockPrivate()
+{
+    if (!leaveTab()) {
+        return;
+    }
+    seal_forget();
+    showSeal();
+    reload();
+}
+
 void MainWindow::reload()
 {
     if (!Card::instance().isOpen()) {
         return;
     }
+    showSeal();
     auto *tab = static_cast<Tab *>(tabs_->currentWidget());
     if (tab->leave()) {
         tab->activate(true);

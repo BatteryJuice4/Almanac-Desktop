@@ -385,14 +385,14 @@ QList<WeekItem> weekItems(const QDate &first, int days)
             }
             WeekItem it;
             it.ev = idx[i];
-            it.text = QString::fromUtf8(dbk_db_text(idx[i], DBK_T_SUMMARY));
+            it.text = e.shut ? encryptedName() : QString::fromUtf8(dbk_db_text(idx[i], DBK_T_SUMMARY));
             it.day = d;
             if (start[i] != DBK_UNTIMED) {
                 it.start = start[i];
                 it.end = start[i] + e.end - e.start;
             }
             it.repeats = isRepeating(e);
-            it.movable = dbk_db_writable() && !(e.flags & DBK_F_LOCKED);
+            it.movable = dbk_db_writable() && !(e.flags & DBK_F_LOCKED) && !e.shut;
             out << it;
         }
         for (const DueTodo &t : Card::instance().dueTodos()) {
@@ -583,7 +583,7 @@ void CalendarTab::fillDay(int selectEvent)
             continue;
         }
         QString when = start[i] == DBK_UNTIMED ? QStringLiteral("—") : minutes(start[i]);
-        QString text = QString::fromUtf8(dbk_db_text(idx[i], DBK_T_SUMMARY));
+        QString text = e->shut ? encryptedName() : QString::fromUtf8(dbk_db_text(idx[i], DBK_T_SUMMARY));
         if (isRepeating(*e)) {
             text += QStringLiteral("  ↻");
         }
@@ -633,6 +633,11 @@ void CalendarTab::show(int ev)
         if (w.flags & DBK_F_LOCKED) {
             editable = false;
             zone_->setText(tr("Its text is too long to edit here: it is kept as it is."));
+        }
+        if (w.shut) {
+            editable = false;
+            summary_->setText(encryptedName());
+            zone_->setText(encryptedNote());
         }
     } else {
         summary_->clear();

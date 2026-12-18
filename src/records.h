@@ -21,6 +21,7 @@
 #include <QSet>
 #include <QStringList>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "card.h"
@@ -63,6 +64,34 @@ struct BaseEntry {
     QByteArray card, pc; // each side's checksum after the last sync
 };
 using Base = QMap<QString, BaseEntry>; // by ID
+
+// Encrypted private records' key put aside (os/seal.h seal_hold) while one lives: syncs copy sealed
+// values exactly as they are and write nothing open in another folder, unlocked or not.
+class SealHold
+{
+  public:
+    SealHold()
+    {
+        if (count()++ == 0) {
+            seal_hold(true);
+        }
+    }
+    ~SealHold()
+    {
+        if (--count() == 0) {
+            seal_hold(false);
+        }
+    }
+    SealHold(const SealHold &) = delete;
+    SealHold &operator=(const SealHold &) = delete;
+
+  private:
+    static int &count()
+    {
+        static int n = 0;
+        return n;
+    }
+};
 
 inline QByteArray hashOf(const QByteArray &text)
 {
@@ -149,7 +178,12 @@ class Side
         apps_ = apps;
     }
 
-    explicit Side(const QString &root) : root_(root) {}
+    // `holdKey`: the syncs' Sides (all but those showing records: the command line, exports) see
+    // encrypted records as they are on the card, unlocked or not (SealHold).
+    explicit Side(const QString &root, bool holdKey = true)
+        : root_(root), hold_(holdKey ? std::make_shared<SealHold>() : nullptr)
+    {
+    }
 
     // Lists one kind. `normalize`: first give records without a stored ID one, and save
     // it, so IDs stay the same from one sync to the next. False (with a reason) if the
@@ -187,7 +221,7 @@ class Side
         if (k == KContact) {
             for (int i = 0; i < addr_db_count(); i++) {
                 Rec r;
-                r.text = exportWith([i](char *b, int cap) { return addr_db_export(i, b, cap); });
+                r.text = exportWith([i](char *b, int cap) { return addr_db_export_kept(i, b, cap); });
                 char name[96];
                 addr_db_name(i, name, sizeof(name));
                 r.title = QString::fromUtf8(name);
@@ -199,7 +233,7 @@ class Side
                     continue; /* exported with its series */
                 }
                 Rec r;
-                r.text = exportWith([i](char *b, int cap) { return dbk_db_export(i, b, cap); });
+                r.text = exportWith([i](char *b, int cap) { return dbk_db_export_kept(i, b, cap); });
                 const dbk_event_t *e = dbk_db_get(i);
                 r.title = fromDays(e->day).toString(Qt::ISODate) + " " +
                           QString::fromUtf8(dbk_db_text(i, DBK_T_SUMMARY));
@@ -623,6 +657,7 @@ class Side
 
     QString root_;
     QMap<QString, AppSync> apps_; // KApp: the card apps that sync files
+    std::shared_ptr<SealHold> hold_;
 };
 
 } // namespace rec

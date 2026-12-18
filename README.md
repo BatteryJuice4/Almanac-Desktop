@@ -124,6 +124,16 @@ transcribe voice memos. `almanac --help` lists the commands; `docs/cli.md` has t
 to find it in each download (the AppImage runs it as `… .AppImage cli …`, or through a link called
 `almanac`).
 
+## Encrypted private records
+
+When the Almanac encrypts its private records (Security ▸ Encrypt), Desktop shows them as
+**🔒 Encrypted**, read-only. **File ▸ Unlock Private Records…** (Ctrl+L) takes the Almanac's Security
+password or its recovery code; the records then show and can be edited, and are sealed again as they
+are saved. The key stays in memory until **Lock Private Records**, quitting, or opening another
+card. Syncs (with a folder, over Wi-Fi or Bluetooth, with calendar accounts) always copy them sealed,
+as stored, whether unlocked or not. On the command line, `$ALMANAC_PRIVATE_PASSWORD` unlocks them for
+`list`, `show`, `search` and `export`.
+
 ## Calendar and contacts accounts
 
 **File ▸ Calendar and Contacts Accounts…** adds a CalDAV/CardDAV account (Nextcloud, Fastmail,

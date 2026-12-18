@@ -54,6 +54,7 @@ bool Card::open(const QString &folder, const QString &stateDir, bool create, QSt
             return false;
         }
     }
+    seal_forget(); // another card's key, or this one's from before: unlocked again by asking
     QDir().mkpath(stateDir);
     fs_posix_set_root(QDir(stateDir).absolutePath().toUtf8().constData());
     fs_posix_set_sd_dir(root.toUtf8().constData());

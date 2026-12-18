@@ -174,7 +174,7 @@ ChangeItems itemsOf(Kind k, const QString &root)
             it.details << qMakePair(QObject::tr("Private"), it.priv ? yes : no);
             it.hasId = !(addr_db_get(i)->flags & ADDR_F_NEWUID);
             const QString id = u8(addr_db_field(i, ADDR_UID));
-            it.text = exportWith([i](char *b, int cap) { return addr_db_export(i, b, cap); });
+            it.text = exportWith([i](char *b, int cap) { return addr_db_export_kept(i, b, cap); });
             put(id, it);
         }
     } else if (k == KEvent && c.use(Card::DateBook) >= 0) {
@@ -197,7 +197,7 @@ ChangeItems itemsOf(Kind k, const QString &root)
             it.details << qMakePair(QObject::tr("Private"), it.priv ? yes : no);
             it.hasId = !(e.flags & DBK_F_NEWUID);
             const QString id = u8(dbk_db_text(i, DBK_T_UID));
-            it.text = exportWith([i](char *b, int cap) { return dbk_db_export(i, b, cap); });
+            it.text = exportWith([i](char *b, int cap) { return dbk_db_export_kept(i, b, cap); });
             put(id, it);
         }
     } else if (k == KTodo && c.use(Card::ToDo) >= 0) {

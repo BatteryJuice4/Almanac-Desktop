@@ -19,6 +19,7 @@ class MainWindow : public QMainWindow
 {
     Q_OBJECT
   public:
+    void reload(); // the current tab read again from the card
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
     // Opens a card or folder; false (after telling the user) if it has no Almanac data.
@@ -40,6 +41,9 @@ class MainWindow : public QMainWindow
     void syncOverWifi(bool choose);
     void readDevice();
     void syncAccounts();
+    void showSeal();
+    void unlockPrivate();
+    void lockPrivate();
     void setBackupEncryption(bool on);
     void changeBackupPassword();
     bool saveDeviceSummary(LinkClient *client, QString *why);
@@ -63,7 +67,6 @@ class MainWindow : public QMainWindow
     void print();
     void cleanUpContacts();
     void whatChanged();
-    void reload();
     void tabChanged(int index);
     bool leaveTab();
     QString askCard(const QString &title, const QString &given);
@@ -86,6 +89,8 @@ class MainWindow : public QMainWindow
     QAction *wifiAct_;
     QAction *encryptAct_;
     QAction *davAct_;
+    QAction *unlockAct_, *lockAct_;
+    class QLabel *sealLabel_ = nullptr;
     QAction *passwordAct_;
     QAction *importAct_;
     QAction *exportAct_;

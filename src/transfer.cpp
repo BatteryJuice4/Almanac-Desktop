@@ -972,7 +972,7 @@ QStringList exportNames(const ExportOptions &opt)
 QStringList exportTo(const QString &pcRoot, const QString &dir, const ExportOptions &opt, QStringList *errors)
 {
     QStringList written;
-    Side side(pcRoot);
+    Side side(pcRoot, false); // (exports what is shown: encrypted records opened if unlocked)
     QString why;
     Card &card = Card::instance();
     QDir().mkpath(dir);

@@ -42,6 +42,10 @@ Almanac Desktop opened last.
 | `transcribe [NAME...] [--all] [--model FILE] [--language CODE]` | text for the named recordings, or all without text, on this computer (the speech model chosen in the window, or `--model`) |
 | `text NAME` | a recording's text |
 
+Encrypted private records (the Almanac's Security ▸ Encrypt) list as sealed text unless
+`$ALMANAC_PRIVATE_PASSWORD` holds the Security password or the recovery code; `sync` and `dav-sync`
+copy them sealed either way.
+
 Every listing command takes `--json`. Exit status: 0 done, 1 failed, 2 wrong use (with a hint on
 standard error). Messages go to standard error, results to standard output, so
 `almanac list todos --json | jq …` works.

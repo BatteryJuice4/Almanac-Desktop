@@ -107,7 +107,7 @@ void TodoTab::fill(const QString &selectId)
                         new QTableWidgetItem(t->due == TODO_NO_DUE
                                                  ? QString()
                                                  : fromDays(t->due).toString(Qt::ISODate)));
-        table_->setItem(i, COL_TEXT, new QTableWidgetItem(QString::fromUtf8(t->text)));
+        table_->setItem(i, COL_TEXT, new QTableWidgetItem(t->shut ? encryptedName() : QString::fromUtf8(t->text)));
         char every[64] = "";
         if (t->repeat[0]) {
             todo_rep_text(t->repeat, every, sizeof(every));
@@ -116,7 +116,10 @@ void TodoTab::fill(const QString &selectId)
         rep->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable); // its own window: editRepeat()
         table_->setItem(i, COL_REPEAT, rep);
         table_->setItem(i, COL_PRIV, check(t->priv));
-        if (!writable) {
+        if (t->shut) {
+            table_->item(i, COL_TEXT)->setToolTip(encryptedNote());
+        }
+        if (!writable || t->shut) { // (shut: the device keeps it as it is until unlocked)
             for (int c = 0; c < COLS; c++) {
                 table_->item(i, c)->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
             }

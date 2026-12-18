@@ -165,7 +165,10 @@ void ContactsTab::fill(const QString &selectUid)
             continue;
         }
         addr_db_name(rec, name, sizeof(name));
-        auto *it = new QListWidgetItem(name[0] ? QString::fromUtf8(name) : tr("(no name)"), list_);
+        auto *it = new QListWidgetItem((addr_db_get(rec)->flags & ADDR_F_SHUT) ? encryptedName()
+                                       : name[0]                             ? QString::fromUtf8(name)
+                                                                             : tr("(no name)"),
+                                       list_);
         it->setData(Qt::UserRole, rec);
         if (!selectUid.isEmpty() && selectUid == QString::fromUtf8(addr_db_field(rec, ADDR_UID))) {
             sel = it;
@@ -202,8 +205,12 @@ void ContactsTab::show(int rec)
         }
         note_->setPlainText(QString::fromUtf8(addr_db_field(rec, ADDR_NOTE)));
         private_->setChecked(addr_db_private(rec));
-        if (addr_db_get(rec)->flags & ADDR_F_LOCKED) {
+        const bool shut = addr_db_get(rec)->flags & ADDR_F_SHUT;
+        if (addr_db_get(rec)->flags & (ADDR_F_LOCKED | ADDR_F_SHUT)) {
             editable = false;
+        }
+        if (shut) {
+            note_->setPlainText(encryptedNote());
         }
         QString rev = QString::fromUtf8(addr_db_field(rec, ADDR_REV));
         QDateTime when =

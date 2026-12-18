@@ -20,6 +20,16 @@ inline bool hidesPrivate()
 {
     return QSettings().value("view/hidePrivate", false).toBool();
 }
+// A private record encrypted on the card (the OS's docs/private.md) whose
+// key is not unlocked: shown by this name, read-only.
+inline QString encryptedName()
+{
+    return QObject::tr("🔒 Encrypted");
+}
+inline QString encryptedNote()
+{
+    return QObject::tr("Encrypted on the card. File ▸ Unlock Private Records… shows it.");
+}
 inline QString withHidden(const QString &counted, int hidden)
 {
     return hidden ? QObject::tr("%1, %2 private ones hidden").arg(counted).arg(hidden) : counted;

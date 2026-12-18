@@ -102,7 +102,7 @@ void MemoTab::fill(const QString &selectName)
     int sel = -1, first = -1, hidden = 0;
     const bool hide = hidesPrivate();
     for (int i = 0; i < n; i++) {
-        QString title = QString::fromUtf8(memo_db_title(i));
+        QString title = memo_db_shut(i) ? encryptedName() : QString::fromUtf8(memo_db_title(i));
         auto *it = new QListWidgetItem(title.isEmpty() ? tr("(untitled)") : title, list_);
         it->setToolTip(QString::fromUtf8(memo_db_name(i)));
         if (hide && memo_db_private(i)) { // (rows are the memos' numbers: hidden, not left out)
@@ -141,6 +141,10 @@ void MemoTab::show(int i)
             buf[sizeof(buf) - 1] = '\0';
         } else if (n < 0) {
             buf[0] = '\0';
+            editable = false;
+        }
+        if (memo_db_shut(i)) {
+            snprintf(buf, sizeof(buf), "%s", encryptedNote().toUtf8().constData());
             editable = false;
         }
         edit_->setPlainText(QString::fromUtf8(buf));

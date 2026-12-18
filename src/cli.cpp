@@ -86,6 +86,9 @@ Voice memos
                                out on this computer
   text NAME                    a recording's text
 
+Encrypted private records (the card's Security ▸ Encrypt) are shown as "Encrypted" unless
+$ALMANAC_PRIVATE_PASSWORD holds the Security password or the recovery code.
+
 Exit status: 0 done, 1 failed, 2 wrong use.
 )";
 
@@ -160,7 +163,7 @@ int cmdList(const Args &a)
     if (a.pos.size() != 2 || !kindOf(a.pos[1], &k)) {
         return usage("list memos|contacts|events|todos");
     }
-    rec::Side side(root());
+    rec::Side side(root(), false);
     rec::Recs recs;
     QString why;
     if (!side.list(k, false, &recs, &why)) {
@@ -201,7 +204,7 @@ int cmdShow(const Args &a)
     if (a.pos.size() != 3 || !kindOf(a.pos[1], &k)) {
         return usage("show KIND ID");
     }
-    rec::Side side(root());
+    rec::Side side(root(), false);
     rec::Recs recs;
     QString why;
     if (!side.list(k, false, &recs, &why)) {
@@ -226,7 +229,7 @@ int cmdSearch(const Args &a)
     }
     const QString needle = a.pos.mid(1).join(' ');
     QJsonArray all;
-    rec::Side side(root());
+    rec::Side side(root(), false);
     for (rec::Kind k : {rec::KMemo, rec::KContact, rec::KEvent, rec::KTodo}) {
         rec::Recs recs;
         QString why;
@@ -328,7 +331,7 @@ int cmdAdd(const Args &a)
 int cmdInfo(const Args &a)
 {
     QJsonObject o{{"card", root()}};
-    rec::Side side(root());
+    rec::Side side(root(), false);
     QJsonObject counts;
     for (rec::Kind k : {rec::KMemo, rec::KContact, rec::KEvent, rec::KTodo}) {
         rec::Recs recs;
@@ -859,6 +862,15 @@ int main(int argc, char **argv)
         if (!Card::instance().open(card, QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation), false,
                                    &why)) {
             return fail(why);
+        }
+        // Encrypted private records (the OS's docs/private.md) open with the Security password or
+        // the recovery code; syncs copy them as they are either way.
+        const QString pw = qEnvironmentVariable("ALMANAC_PRIVATE_PASSWORD");
+        if (!pw.isEmpty() && seal_enabled()) {
+            const QByteArray p = pw.toUtf8();
+            if (!seal_unlock_password(p.constData()) && !seal_unlock_code(p.constData())) {
+                return fail("ALMANAC_PRIVATE_PASSWORD does not open the private records");
+            }
         }
     }
     return cmds.value(cmd)(a);

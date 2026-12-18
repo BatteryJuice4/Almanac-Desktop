@@ -116,6 +116,11 @@ os/         the Almanac OS repo (submodule, pinned)
       File ▸ Sync Accounts, `almanac accounts` / `dav-sync`; `test_dav` against `tests/dav_server.py`.
       The VTODO conversion is `transfer::vtodoOf` / `todoFromVtodo`, shared with import/export.
       Untested against a real service.
+- [x] Encrypted private records (2026-12-18): File ▸ Unlock/Lock Private Records (the OS's `seal.c`,
+      password or recovery code, key in memory only); shut records shown as `encryptedName()` and
+      read-only in every tab; **every rec::Side holds the key aside (`SealHold`) except those that show
+      records** (CLI, exports: `Side(root, false)`), and lists use `*_export_kept` so sealed records
+      sync as stored; CLI `$ALMANAC_PRIVATE_PASSWORD`; `test_window` encryptedRecords.
 - [x] Import / export for Google, Outlook, Thunderbird (standard files) (2026-11-24,
       `src/transfer.cpp`, `tests/test_transfer.cpp`).
 - [x] Windows and macOS builds (2026-12-01): GitHub Actions on every push

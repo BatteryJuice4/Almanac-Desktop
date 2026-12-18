@@ -49,6 +49,8 @@
 #include "voicetab.h"
 #include "transcribe.h"
 #include "davdialog.h"
+#include "records.h"
+#include "contactstab.h"
 #include <QComboBox>
 #include <QListWidget>
 #include <QPlainTextEdit>
@@ -1121,6 +1123,101 @@ class TestWindow : public QObject
 
     // The Voice tab: the card's recordings with their text; the text corrected and saved beside
     // the recording; a new memo with a link to it and its text.
+    // Encrypted private records (the OS's docs/private.md): shut and read-only until unlocked, then
+    // shown and edited, sealed again on saving; syncs copy them sealed, unlocked or not.
+    void encryptedRecords()
+    {
+        put(card_ + "/PDA/contacts.vcf",
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:c1\r\nN:Lind;Eva;;;\r\nFN:Eva Lind\r\nEND:VCARD\r\n"
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:spy\r\nN:Hale;Nathan;;;\r\nFN:Nathan Hale\r\nCLASS:PRIVATE\r\nEND:VCARD\r\n");
+        put(card_ + "/PDA/todo.json", "[{\"id\":\"t1\",\"text\":\"Buy cafe filters\",\"priority\":2},"
+                                      "{\"id\":\"t2\",\"text\":\"Hide the letters\",\"priority\":1,\"private\":true}]");
+        put(card_ + "/PDA/memos/0002.md", QByteArray(MEMO_PRIVATE_MARK) + "\nPlans\nmeet at dawn\n");
+        QString why;
+        Card &c = Card::instance();
+        QVERIFY(c.open(card_, tmp_.path() + "/state", false, &why));
+        char code[SEAL_CODE_LEN + 1];
+        QVERIFY(seal_enable("hunter2", code)); // as Security ▸ Encrypt does
+        QVERIFY(c.use(Card::Address, true) >= 0 && addr_db_reseal() > 0 && addr_db_save() >= 0);
+        QVERIFY(c.use(Card::ToDo, true) >= 0 && todo_db_reseal() == 0 && todo_db_save() >= 0);
+        QVERIFY(c.use(Card::Memos, true) >= 0 && memo_db_reseal() > 0);
+        c.use(Card::None);
+        seal_forget();
+        QVERIFY(!get(card_ + "/PDA/contacts.vcf").contains("Hale") && get(card_ + "/PDA/contacts.vcf").contains("@@SEALED1:"));
+        QVERIFY(!get(card_ + "/PDA/todo.json").contains("letters"));
+        QVERIFY(!get(card_ + "/PDA/memos/0002.md").contains("dawn"));
+
+        MainWindow w;
+        openDay(w, QDate(2026, 12, 8));
+        auto *tabs = w.findChild<QTabWidget *>();
+        auto *unlock = w.findChild<QAction *>("unlock-private");
+        auto *lock = w.findChild<QAction *>("lock-private");
+        QVERIFY(unlock->isVisible() && !lock->isVisible());
+        QCOMPARE(child<QLabel>(w, "seal-state")->text(), QString("🔒 Private records locked"));
+        tabs->setCurrentIndex(1);
+        auto *people = w.findChild<ContactsTab *>()->findChild<QListWidget *>();
+        QStringList names;
+        for (int i = 0; i < people->count(); i++) {
+            names << people->item(i)->text();
+        }
+        QVERIFY(names.contains("🔒 Encrypted") && names.contains("Lind, Eva"));
+        shot(w, "encrypted_locked");
+
+        // Unlocked (what File ▸ Unlock Private Records… does with the password).
+        QVERIFY(seal_unlock_password("hunter2"));
+        w.reload();
+        names.clear();
+        for (int i = 0; i < people->count(); i++) {
+            names << people->item(i)->text();
+        }
+        QVERIFY(names.contains("Hale, Nathan") || names.contains("Nathan Hale"));
+        tabs->setCurrentIndex(2);
+        QVERIFY(todo_db_count() == 2);
+        bool found = false;
+        for (int i = 0; i < todo_db_count(); i++) {
+            found |= QString::fromUtf8(todo_db_get(i)->text) == "Hide the letters" && !todo_db_get(i)->shut;
+        }
+        QVERIFY(found);
+        // Edited here: saved sealed again.
+        QVERIFY(c.use(Card::Memos, true) >= 0);
+        int priv = -1;
+        for (int i = 0; i < memo_db_count(); i++) {
+            priv = memo_db_private(i) ? i : priv;
+        }
+        QVERIFY(priv >= 0 && !memo_db_shut(priv));
+        QVERIFY(memo_db_save_ex(priv, "Plans\nmeet at noon instead\n", true) >= 0);
+        QByteArray file;
+        for (const QFileInfo &fi : QDir(card_ + "/PDA/memos").entryInfoList(QDir::Files)) {
+            file += get(fi.absoluteFilePath());
+        }
+        QVERIFY(!file.contains("noon") && file.contains("@@SEALED1:"));
+
+        // A sync while unlocked: the computer's folder gets them sealed, and a second sync finds
+        // nothing to do; the key is back afterwards.
+        const QString pc = tmp_.path() + "/pc";
+        Sync sync(pc, card_, tmp_.path() + "/state/base.tsv");
+        SyncResult r = sync.run(true);
+        QVERIFY(r.ok());
+        QVERIFY(seal_ready());
+        QVERIFY(QFileInfo::exists(pc + "/PDA/contacts.vcf"));
+        QVERIFY(!get(pc + "/PDA/contacts.vcf").contains("Hale") && get(pc + "/PDA/contacts.vcf").contains("@@SEALED1:"));
+        QCOMPARE(get(pc + "/PDA/contacts.vcf").count("BEGIN:VCARD"), 2);
+        QVERIFY(get(pc + "/PDA/todo.json").contains("t2"));
+        QVERIFY(!get(pc + "/PDA/todo.json").contains("letters"));
+        QByteArray pcMemos;
+        for (const QFileInfo &fi : QDir(pc + "/PDA/memos").entryInfoList(QDir::Files)) {
+            pcMemos += get(fi.absoluteFilePath());
+        }
+        QVERIFY(!pcMemos.contains("noon"));
+        Sync again(pc, card_, tmp_.path() + "/state/base.tsv");
+        QCOMPARE(again.run(false).changes(), 0);
+        c.useFolder({});
+
+        // Locked again.
+        lock->trigger();
+        QVERIFY(!seal_ready() && unlock->isVisible() && !lock->isVisible());
+    }
+
     void davDialogs()
     {
         dav::Account a;

@@ -18,6 +18,7 @@ extern "C" {
 #include "hal.h"
 #include "os/dt.h"
 #include "os/recid.h"
+#include "os/seal.h"
 }
 
 // A to-do that is due and not done, for the calendar.
