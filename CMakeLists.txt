@@ -126,6 +126,11 @@ else()
     message(STATUS "Voice memos: no transcribing (third_party/whisper.cpp missing)")
 endif()
 
+# `almanac`, the command-line tool (src/cli.cpp, docs/cli.md): the same code, no window.
+add_executable(almanac src/cli.cpp)
+target_link_libraries(almanac PRIVATE almanac_ui)
+target_compile_definitions(almanac PRIVATE ALMANAC_DESKTOP_VERSION="${PROJECT_VERSION}")
+
 add_executable(almanac-desktop src/main.cpp assets/icons.qrc)
 if(WIN32) # no console window beside the app; its icon and version in Explorer
     enable_language(RC)
@@ -169,6 +174,9 @@ target_link_libraries(test_backup PRIVATE almanac_core Qt6::Core)
 add_test(NAME desktop.backup COMMAND test_backup ${CMAKE_CURRENT_BINARY_DIR}/test-backup)
 add_executable(test_transcribe tests/test_transcribe.cpp)
 target_link_libraries(test_transcribe PRIVATE almanac_ui)
+add_executable(test_cli tests/test_cli.cpp)
+target_link_libraries(test_cli PRIVATE Qt6::Core)
+add_test(NAME desktop.cli COMMAND test_cli $<TARGET_FILE:almanac> ${CMAKE_CURRENT_BINARY_DIR}/test-cli)
 add_test(NAME desktop.transcribe COMMAND test_transcribe ${CMAKE_CURRENT_BINARY_DIR}/test-transcribe)
 # The speech check (whisper.cpp's sample) with a model given as ALMANAC_TEST_SPEECH_MODEL.
 set_tests_properties(desktop.transcribe PROPERTIES ENVIRONMENT

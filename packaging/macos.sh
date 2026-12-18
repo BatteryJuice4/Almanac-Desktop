@@ -6,7 +6,9 @@ build=$1 out=$2
 version=$(sed -n 's/^project(almanac_desktop VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 app="$build/Almanac Desktop.app"
 # (-libpath: for libraries that ask for their own neighbours, such as brotli's)
-"$(brew --prefix qt)/bin/macdeployqt" "$app" "-libpath=$(brew --prefix)/lib"
+cp "$build/almanac" "$app/Contents/MacOS/" # the command line, beside the window
+"$(brew --prefix qt)/bin/macdeployqt" "$app" "-libpath=$(brew --prefix)/lib" \
+    "-executable=$app/Contents/MacOS/almanac"
 # Plugins for parts of Qt the app doesn't have: they could never load.
 rm -f "$app"/Contents/PlugIns/imageformats/libq{pdf,svg,webp}.dylib \
     "$app"/Contents/PlugIns/iconengines/libqsvgicon.dylib \

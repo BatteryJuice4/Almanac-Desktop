@@ -107,6 +107,9 @@ os/         the Almanac OS repo (submodule, pinned)
       (submodule `third_party/whisper.cpp`, MIT, CPU only, always -O2), models downloaded by the
       user, text in `PDA/voice/<name>.txt`; `test_transcribe` (speech with
       `ALMANAC_TEST_SPEECH_MODEL`), `test_window` voiceTab.
+- [x] The command-line tool `almanac` (2026-12-18, `src/cli.cpp`, `docs/cli.md`): records, add,
+      import/export, sync, backups, apps, voice text; the window's settings and sync state; in
+      every download (AppImage `cli` or a link named `almanac`); `test_cli` runs it.
 - [x] Import / export for Google, Outlook, Thunderbird (standard files) (2026-11-24,
       `src/transfer.cpp`, `tests/test_transfer.cpp`).
 - [x] Windows and macOS builds (2026-12-01): GitHub Actions on every push

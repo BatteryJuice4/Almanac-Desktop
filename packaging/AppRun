@@ -1,4 +1,13 @@
 #!/bin/sh
 # Starts the app by its own name: Qt looks for its plugins beside it, and newer versions don't
-# follow the link linuxdeploy would start it by.
-exec "$(dirname "$(readlink -f "$0")")/usr/bin/almanac-desktop" "$@"
+# follow the link linuxdeploy would start it by. Started through a link called "almanac" (or with
+# "cli" first), it is the command-line tool instead (docs/cli.md).
+here="$(dirname "$(readlink -f "$0")")"
+if [ "$(basename "${ARGV0:-$0}")" = almanac ]; then
+    exec "$here/usr/bin/almanac" "$@"
+fi
+if [ "$1" = cli ]; then
+    shift
+    exec "$here/usr/bin/almanac" "$@"
+fi
+exec "$here/usr/bin/almanac-desktop" "$@"

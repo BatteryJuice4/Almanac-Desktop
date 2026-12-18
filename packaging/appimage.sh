@@ -32,7 +32,7 @@ cp "$root/assets/icon.png" "$build/almanac-desktop.png"
 # (both tools without FUSE, which a build machine may not have)
 export APPIMAGE_EXTRACT_AND_RUN=1 LDAI_RUNTIME_FILE=$tools/runtime-x86_64
 export LDAI_OUTPUT=$out/Almanac-Desktop-$version-x86_64.AppImage
-"$tools/linuxdeploy-x86_64.AppImage" --appdir "$dir" -e "$build/almanac-desktop" \
+"$tools/linuxdeploy-x86_64.AppImage" --appdir "$dir" -e "$build/almanac-desktop" -e "$build/almanac" \
     -d "$root/packaging/almanac-desktop.desktop" -i "$build/almanac-desktop.png" \
     --custom-apprun "$root/packaging/AppRun" --plugin qt --output appimage
 echo "$LDAI_OUTPUT"

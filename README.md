@@ -116,6 +116,14 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
 - Tested against the device simulator (`pda-sim`'s `phone socket`) by `test_linksync`;
   untested with a real device until the hardware exists.
 
+## On the command line
+
+`almanac` does much of what the window does from a terminal or a script: list, show and search
+records, add memos and to-dos, import and export, sync, back up and restore, install apps, and
+transcribe voice memos. `almanac --help` lists the commands; `docs/cli.md` has the details and where
+to find it in each download (the AppImage runs it as `… .AppImage cli …`, or through a link called
+`almanac`).
+
 ## Voice memos as text
 
 The **Voice** tab lists Voice Memo's recordings (`PDA/voice/`) with their text. **Transcribe**

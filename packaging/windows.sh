@@ -8,7 +8,7 @@ version=$(sed -n 's/^project(almanac_desktop VERSION \([0-9.]*\).*/\1/p' CMakeLi
 dir="$build/Almanac Desktop"
 rm -rf "$dir"
 mkdir -p "$dir" "$out"
-cp "$build/almanac-desktop.exe" "$dir/"
+cp "$build/almanac-desktop.exe" "$build/almanac.exe" "$dir/" # the window, and the command line
 windeployqt6 --release --no-translations --no-system-d3d-compiler --no-opengl-sw "$dir/almanac-desktop.exe"
 # What windeployqt leaves out: the libraries the compiler and Qt themselves need.
 more() { find "$dir" -name '*.exe' -o -name '*.dll' | while read -r f; do ldd "$f"; done |
