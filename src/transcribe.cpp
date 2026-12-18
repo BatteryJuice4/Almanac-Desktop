@@ -81,8 +81,10 @@ bool Transcribe::available()
 
 QString Transcribe::textFile(const QString &wavPath)
 {
-    QFileInfo fi(wavPath);
-    return fi.absolutePath() + "/" + fi.completeBaseName() + ".txt";
+    // The same path with .txt for its ending (never made absolute: a drive letter on Windows).
+    const int slash = (int)qMax(wavPath.lastIndexOf('/'), wavPath.lastIndexOf('\\'));
+    const int dot = (int)wavPath.lastIndexOf('.');
+    return (dot > slash + 1 ? wavPath.left(dot) : wavPath) + ".txt";
 }
 
 QVector<float> Transcribe::readWav(const QString &path, QString *why, double *seconds)
