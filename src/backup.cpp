@@ -86,7 +86,9 @@ bool copyTree(const QString &from, const QString &to, const Tree &t, QString *wh
     return true;
 }
 
-bool enoughRoom(const QString &where, qint64 bytes, QString *why)
+} // namespace
+
+bool Backup::enoughRoom(const QString &where, qint64 bytes, QString *why)
 {
     QStorageInfo st(where);
     // Leave a little over the copy's size (file system overhead, small files).
@@ -100,8 +102,6 @@ bool enoughRoom(const QString &where, qint64 bytes, QString *why)
     }
     return true;
 }
-
-} // namespace
 
 QString Backup::defaultFolder()
 {
@@ -119,7 +119,7 @@ BackupInfo Backup::create(const QString &cardRoot, const QString &folder, QStrin
     }
     Tree t = scan(src);
     QDir().mkpath(folder);
-    if (!enoughRoom(folder, t.bytes, why)) {
+    if (!Backup::enoughRoom(folder, t.bytes, why)) {
         return {};
     }
     BackupInfo b;
@@ -197,12 +197,24 @@ bool Backup::restore(const QString &backupPath, const QString &cardRoot, QString
     if (!enoughRoom(cardRoot, t.bytes, why)) {
         return false;
     }
+    return replaceFolder(
+        cardRoot, [&](const QString &incoming, QString *w) { return copyTree(src, incoming, t, w, progress); },
+        why);
+}
+
+bool Backup::replaceFolder(const QString &cardRoot,
+                           const std::function<bool(const QString &incoming, QString *why)> &fill, QString *why)
+{
+    if (!QFileInfo(cardRoot).isDir()) {
+        *why = QObject::tr("Cannot find the card (%1).").arg(cardRoot);
+        return false;
+    }
     // Temporary folders next to PDA/; their names show what they are if one is left
     // behind (only by a crash or a pulled card).
     QString pda = cardRoot + "/PDA", incoming = cardRoot + "/PDA.restoring",
             old = cardRoot + "/PDA.before-restore";
     QDir(incoming).removeRecursively();
-    if (!copyTree(src, incoming, t, why, progress)) {
+    if (!fill(incoming, why)) {
         QDir(incoming).removeRecursively();
         return false;
     }

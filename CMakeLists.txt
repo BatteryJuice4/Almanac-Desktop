@@ -40,6 +40,9 @@ find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets PrintSupport Network Bluetooth 
 # numbers, a larger app heap and logging, and desktop_radio.c (no NFC or infrared).
 set_source_files_properties(${PDA_ROOT}/tests/unit/fake_hal.c PROPERTIES
     COMPILE_DEFINITIONS PDA_HOST_REAL=1)
+# The password hashing for encrypted backups runs 600,000 rounds: optimised even in a debug build.
+set_source_files_properties(${PDA_ROOT}/firmware/os/crypto.c ${PDA_ROOT}/firmware/os/sha256.c
+    ${PDA_ROOT}/firmware/os/x25519.c PROPERTIES COMPILE_OPTIONS -O2)
 add_library(almanac_core STATIC
     ${PDA_SHARED_SOURCES}
     ${PDA_ROOT}/sim/fs_posix.c
@@ -80,6 +83,7 @@ add_library(almanac_ui STATIC
     src/wifilink.cpp
     src/wifipicker.cpp
     src/devicetab.cpp
+    src/cryptbackup.cpp
     src/transfer.cpp
     src/storeclient.cpp
     src/storewindow.cpp
@@ -130,9 +134,9 @@ add_executable(test_sync tests/test_sync.cpp src/sync.cpp src/card.cpp)
 target_include_directories(test_sync PRIVATE src)
 target_link_libraries(test_sync PRIVATE almanac_core Qt6::Core)
 add_test(NAME desktop.sync COMMAND test_sync ${CMAKE_CURRENT_BINARY_DIR}/test-sync)
-add_executable(test_backup tests/test_backup.cpp src/backup.cpp)
+add_executable(test_backup tests/test_backup.cpp src/backup.cpp src/cryptbackup.cpp)
 target_include_directories(test_backup PRIVATE src)
-target_link_libraries(test_backup PRIVATE Qt6::Core)
+target_link_libraries(test_backup PRIVATE almanac_core Qt6::Core)
 add_test(NAME desktop.backup COMMAND test_backup ${CMAKE_CURRENT_BINARY_DIR}/test-backup)
 add_executable(test_apps tests/test_apps.cpp src/apps.cpp src/backup.cpp src/firmware.cpp src/card.cpp)
 target_include_directories(test_apps PRIVATE src)

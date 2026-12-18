@@ -31,6 +31,8 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <algorithm>
+#include <QInputDialog>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QStatusBar>
@@ -42,6 +44,7 @@
 #include <memory>
 
 #include "backup.h"
+#include "cryptbackup.h"
 #include "bookstab.h"
 #include "changes.h"
 #include "cleanup.h"
@@ -154,6 +157,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     connect(backupAct, &QAction::triggered, this, [this] { backUpCard(); });
     auto *restoreAct = new QAction(tr("R&estore from Backup…"), this);
     connect(restoreAct, &QAction::triggered, this, [this] { restoreBackup(); });
+    encryptAct_ = new QAction(tr("E&ncrypt Backups…"), this);
+    encryptAct_->setCheckable(true);
+    encryptAct_->setChecked(CryptBackup::enabled());
+    encryptAct_->setToolTip(tr("Make each backup one file that only your backup password opens"));
+    connect(encryptAct_, &QAction::triggered, this, [this](bool on) { setBackupEncryption(on); });
+    passwordAct_ = new QAction(tr("Change Backup &Password…"), this);
+    passwordAct_->setEnabled(CryptBackup::enabled());
+    connect(passwordAct_, &QAction::triggered, this, [this] { changeBackupPassword(); });
     auto *appsAct = new QAction(tr("&Apps on Card…"), this);
     appsAct->setToolTip(tr("Install or delete the card's Lua apps"));
     connect(appsAct, &QAction::triggered, this, [this] { manageApps(); });
@@ -209,6 +220,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addSeparator();
     file->addAction(backupAct);
     file->addAction(restoreAct);
+    file->addAction(encryptAct_);
+    file->addAction(passwordAct_);
     changesAct_ = file->addAction(tr("&What Changed…"), this, &MainWindow::whatChanged);
     changesAct_->setToolTip(tr("What changed from one backup to the next, and taking back a single record"));
     changesAct_->setEnabled(false);
@@ -1177,11 +1190,13 @@ static BackupInfo backUpWithProgress(QWidget *parent, const QString &cardRoot, c
     prog.setWindowModality(Qt::WindowModal);
     prog.setMinimumDuration(500);
     QString why;
-    BackupInfo b = Backup::create(cardRoot, folder, &why, [&](qint64 done, qint64 total) {
+    auto step = [&](qint64 done, qint64 total) {
         prog.setValue(total > 0 ? (int)(done * 1000 / total) : 1000);
         QApplication::processEvents();
         return !prog.wasCanceled();
-    });
+    };
+    BackupInfo b = CryptBackup::enabled() ? CryptBackup::create(cardRoot, folder, &why, step)
+                                          : Backup::create(cardRoot, folder, &why, step);
     prog.reset();
     if (b.path.isEmpty()) {
         QMessageBox::warning(parent, QObject::tr("Back Up"),
@@ -1207,7 +1222,8 @@ void MainWindow::backUpCard(const QString &given)
     }
     statusBar()->showMessage(tr("Backed up to %1.").arg(b.path));
     auto *box = new QMessageBox(QMessageBox::Information, tr("Back Up"),
-                                tr("The card is backed up: %1, %2.")
+                                (b.encrypted ? tr("The card is backed up, encrypted: %1, %2.")
+                                             : tr("The card is backed up: %1, %2."))
                                     .arg(filesText(b.files), QLocale().formattedDataSize(b.bytes)),
                                 QMessageBox::Ok, this);
     box->setInformativeText(b.path);
@@ -1216,10 +1232,104 @@ void MainWindow::backUpCard(const QString &given)
     box->setAttribute(Qt::WA_DeleteOnClose);
     connect(box, &QMessageBox::buttonClicked, this, [show, b](QAbstractButton *btn) {
         if (btn == show) {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(b.path));
+            QDesktopServices::openUrl(QUrl::fromLocalFile(b.encrypted ? QFileInfo(b.path).absolutePath() : b.path));
         }
     });
     box->open();
+}
+
+// Asks for a password (twice when `confirm`); empty if cancelled.
+static QString askPassword(QWidget *parent, const QString &title, const QString &text, bool confirm)
+{
+    for (;;) {
+        bool ok = false;
+        QString pw = QInputDialog::getText(parent, title, text, QLineEdit::Password, {}, &ok);
+        if (!ok || pw.isEmpty()) {
+            return {};
+        }
+        if (!confirm) {
+            return pw;
+        }
+        QString again = QInputDialog::getText(parent, title, QObject::tr("Type it again:"), QLineEdit::Password, {}, &ok);
+        if (!ok) {
+            return {};
+        }
+        if (again == pw) {
+            return pw;
+        }
+        QMessageBox::warning(parent, title, QObject::tr("The two passwords were not the same. Try again."));
+    }
+}
+
+void MainWindow::setBackupEncryption(bool on)
+{
+    const QString title = tr("Encrypt Backups");
+    if (on) {
+        if (QMessageBox::information(this, title,
+                                     tr("From now on each backup is one file that only your backup "
+                                        "password opens, here or on any computer with Almanac "
+                                        "Desktop.\n\nKeep the password safe: nobody can open the "
+                                        "backups without it, not even us. Backups are made without "
+                                        "asking for it; restoring asks."),
+                                     QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok) {
+            encryptAct_->setChecked(false);
+            return;
+        }
+        QString pw = askPassword(this, title, tr("A password for the backups:"), true);
+        QString why;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        bool made = !pw.isEmpty() && CryptBackup::enable(pw, &why);
+        QApplication::restoreOverrideCursor();
+        if (!made) {
+            if (!why.isEmpty()) {
+                QMessageBox::warning(this, title, why);
+            }
+            encryptAct_->setChecked(false);
+            return;
+        }
+        statusBar()->showMessage(tr("Backups will be encrypted."));
+    } else {
+        if (QMessageBox::question(this, title,
+                                  tr("Make plain backups again? The encrypted backups made so far "
+                                     "still open with their password.")) != QMessageBox::Yes) {
+            encryptAct_->setChecked(true);
+            return;
+        }
+        CryptBackup::disable();
+        statusBar()->showMessage(tr("Backups will be plain folders."));
+    }
+    passwordAct_->setEnabled(CryptBackup::enabled());
+}
+
+void MainWindow::changeBackupPassword()
+{
+    const QString title = tr("Change Backup Password");
+    QString old = askPassword(this, title, tr("The backup password now:"), false);
+    if (old.isEmpty()) {
+        return;
+    }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    bool right = CryptBackup::checkPassword(old);
+    QApplication::restoreOverrideCursor();
+    if (!right) {
+        QMessageBox::warning(this, title, tr("That is not the backup password."));
+        return;
+    }
+    QString pw = askPassword(this, title, tr("The new password:"), true);
+    QString why;
+    if (pw.isEmpty()) {
+        return;
+    }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    bool changed = CryptBackup::changePassword(old, pw, &why);
+    QApplication::restoreOverrideCursor();
+    if (!changed) {
+        QMessageBox::warning(this, title, why);
+        return;
+    }
+    QMessageBox::information(this, title,
+                             tr("The password is changed for new backups. Backups made before open "
+                                "with the password they were made under."));
 }
 
 // The open folder may be the card that was just replaced: show what is there now.
@@ -1258,15 +1368,17 @@ void MainWindow::restoreBackup(const QString &given)
     QString folder = backupFolder();
     QList<BackupInfo> backups;
     auto fill = [&] {
-        backups = Backup::list(folder);
+        backups = Backup::list(folder) + CryptBackup::list(folder);
+        std::sort(backups.begin(), backups.end(),
+                  [](const BackupInfo &a, const BackupInfo &b) { return a.when > b.when; });
         list->clear();
         for (const BackupInfo &b : backups) {
             auto *item = new QListWidgetItem(
-                tr("%1  —  %2, %3")
+                tr("%1  —  %2, %3%4")
                     .arg(QLocale().toString(b.when, QLocale::ShortFormat), filesText(b.files),
-                         QLocale().formattedDataSize(b.bytes)),
+                         QLocale().formattedDataSize(b.bytes), b.encrypted ? tr(", encrypted") : QString()),
                 list);
-            item->setToolTip(tr("From %1\n%2").arg(b.source, b.path));
+            item->setToolTip(b.encrypted ? b.path : tr("From %1\n%2").arg(b.source, b.path));
         }
         where->setText(backups.isEmpty() ? tr("No backups in %1.").arg(folder)
                                          : tr("Backups in %1, newest first:").arg(folder));
@@ -1288,6 +1400,22 @@ void MainWindow::restoreBackup(const QString &given)
         return;
     }
     BackupInfo b = backups.value(list->currentRow());
+    QString password;
+    if (b.encrypted) {
+        password = askPassword(this, tr("Restore from Backup"), tr("The password of this backup:"), false);
+        if (password.isEmpty()) {
+            return;
+        }
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        bool opens = CryptBackup::opens(b.path, password);
+        QApplication::restoreOverrideCursor();
+        if (!opens) {
+            QMessageBox::warning(this, tr("Restore from Backup"),
+                                 tr("That password does not open this backup. (After a password "
+                                    "change, older backups still take the old one.)"));
+            return;
+        }
+    }
 
     // Onto which card, after asking.
     QString root = askCard(tr("Restore onto which card?"), given);
@@ -1311,11 +1439,13 @@ void MainWindow::restoreBackup(const QString &given)
     prog.setWindowModality(Qt::WindowModal);
     prog.setMinimumDuration(500);
     QString why;
-    bool done = Backup::restore(b.path, root, &why, [&](qint64 n, qint64 total) {
+    auto rstep = [&](qint64 n, qint64 total) {
         prog.setValue(total > 0 ? (int)(n * 1000 / total) : 1000);
         QApplication::processEvents();
         return !prog.wasCanceled();
-    });
+    };
+    bool done = b.encrypted ? CryptBackup::restore(b.path, password, root, &why, rstep)
+                            : Backup::restore(b.path, root, &why, rstep);
     prog.reset();
     afterCardChanged(root);
     if (!done) {

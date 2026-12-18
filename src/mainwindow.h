@@ -39,6 +39,8 @@ class MainWindow : public QMainWindow
     void syncOverBluetooth(bool choose);
     void syncOverWifi(bool choose);
     void readDevice();
+    void setBackupEncryption(bool on);
+    void changeBackupPassword();
     bool saveDeviceSummary(LinkClient *client, QString *why);
     // Syncs over a PDA Link connection (taken over); `deviceKey` names the device's sync
     // state. False if it could not connect.
@@ -81,6 +83,8 @@ class MainWindow : public QMainWindow
     QAction *syncAct_;
     QAction *linkAct_;
     QAction *wifiAct_;
+    QAction *encryptAct_;
+    QAction *passwordAct_;
     QAction *importAct_;
     QAction *exportAct_;
     QAction *printAct_;

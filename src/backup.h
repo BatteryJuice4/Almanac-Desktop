@@ -21,6 +21,7 @@ struct BackupInfo {
     QString source; // the card it came from
     int files = 0;
     qint64 bytes = 0;
+    bool encrypted = false; // one .almanac-backup file (cryptbackup.h); path is the file
 };
 
 // Called after each file with the bytes copied so far and the total; false cancels.
@@ -43,6 +44,15 @@ QList<BackupInfo> list(const QString &folder);
 // was cancelled; the card's folder is then unchanged.
 bool restore(const QString &backupPath, const QString &cardRoot, QString *why,
              const BackupProgress &progress = {});
+
+// Fills a staging folder on the card with `fill(incoming, why)`, then swaps it in for
+// cardRoot/PDA. False (with `why`) if filling failed or the swap could not be done; the card's
+// folder is then unchanged.
+bool replaceFolder(const QString &cardRoot,
+                   const std::function<bool(const QString &incoming, QString *why)> &fill, QString *why);
+
+// Leaves room for `bytes` on `where`? (with a little over); `why` when not.
+bool enoughRoom(const QString &where, qint64 bytes, QString *why);
 
 // Copies the folder `from` (files, empty folders, file times) to `to`, which must not
 // exist yet. False (with `why`) on an error or a cancel; a partial copy is left for the

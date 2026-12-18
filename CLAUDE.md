@@ -100,6 +100,9 @@ os/         the Almanac OS repo (submodule, pinned)
       the simulator's `--link-port` by `test_linksync`, untested with a real device).
 - [x] The Device page (2026-12-18, `src/devicetab.cpp`): battery and its history, space, OS version,
       apps and updates, from the device's `PDA/.device.json` or its `device` link request.
+- [x] Encrypted backups (2026-12-18, `src/cryptbackup.cpp`, `docs/backup-format.md`): one
+      `.almanac-backup` file each, X25519 + AES-256-GCM in 1 MB pieces, the private key locked by
+      the password (PBKDF2, 600,000 rounds) and carried in every file; `test_backup`.
 - [x] Import / export for Google, Outlook, Thunderbird (standard files) (2026-11-24,
       `src/transfer.cpp`, `tests/test_transfer.cpp`).
 - [x] Windows and macOS builds (2026-12-01): GitHub Actions on every push

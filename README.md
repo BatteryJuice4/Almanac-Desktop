@@ -116,6 +116,15 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
 - Tested against the device simulator (`pda-sim`'s `phone socket`) by `test_linksync`;
   untested with a real device until the hardware exists.
 
+## Encrypted backups
+
+**File ▸ Encrypt Backups…** makes each backup one file that only your backup password opens, here
+or on any computer with Almanac Desktop. Backups are made without asking for the password (they use
+a public key); **Restore from Backup…** lists them with the plain ones and asks for it. **Change
+Backup Password…** sets a new one for later backups; older ones keep the password they were made
+under. Nobody can open them without it. Format: `docs/backup-format.md`. What Changed… compares
+plain backups only.
+
 ## The Device page
 
 The **Device** tab shows the Almanac in one place: its battery now and over the last week (time on
