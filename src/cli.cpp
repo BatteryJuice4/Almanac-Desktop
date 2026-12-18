@@ -4,6 +4,7 @@
 // backup.h, transfer.h, apps.h, transcribe.h), and the same settings and sync state.
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -22,6 +23,7 @@
 #include "backup.h"
 #include "card.h"
 #include "cryptbackup.h"
+#include "dav.h"
 #include "devicetab.h"
 #include "records.h"
 #include "sync.h"
@@ -71,6 +73,11 @@ Apps
   apps                         the card apps installed
   install PACKAGE              a .pda file or folder
   uninstall ID
+
+Calendar and contacts accounts (CalDAV, CardDAV; added in Almanac Desktop)
+  accounts                     the accounts and what each keeps in step
+  dav-sync [ACCOUNT...]        sync the card with these accounts (all without names); an
+                               account that keeps no password takes $ALMANAC_DAV_PASSWORD
 
 Voice memos
   voice                        the recordings and whether they have text
@@ -703,6 +710,86 @@ int cmdTranscribe(const Args &a)
     return bad ? 1 : 0;
 }
 
+// ---- Calendar and contacts accounts ---------------------------------------------------------
+
+int cmdAccounts(const Args &a)
+{
+    QJsonArray arr;
+    for (const dav::Account &x : dav::accounts()) {
+        QStringList what;
+        if (!x.events.isEmpty()) {
+            what << "events";
+        }
+        if (!x.todos.isEmpty()) {
+            what << "todos";
+        }
+        if (!x.contacts.isEmpty()) {
+            what << "contacts";
+        }
+        if (a.has("json")) {
+            arr.append(QJsonObject{{"name", x.name}, {"url", x.url}, {"user", x.user}, {"events", x.events},
+                                   {"todos", x.todos}, {"contacts", x.contacts}, {"password", !x.password.isEmpty()},
+                                   {"lastSync", x.lastSync ? QDateTime::fromSecsSinceEpoch(x.lastSync).toString(Qt::ISODate) : QString()},
+                                   {"lastResult", x.lastResult}});
+        } else {
+            out << x.name << '\t' << what.join(",") << '\t' << x.url << '\n';
+        }
+    }
+    if (a.has("json")) {
+        printJson(arr);
+    }
+    out.flush();
+    return 0;
+}
+
+int cmdDavSync(const Args &a)
+{
+    QList<dav::Account> all = dav::accounts(), chosen;
+    if (all.isEmpty()) {
+        return fail("no accounts: add one in Almanac Desktop (File ▸ Calendar and Contacts Accounts…)");
+    }
+    for (const QString &n : a.pos.mid(1)) {
+        bool found = false;
+        for (const dav::Account &x : all) {
+            if (x.name.compare(n, Qt::CaseInsensitive) == 0) {
+                chosen << x;
+                found = true;
+            }
+        }
+        if (!found) {
+            return fail(QString("no account called %1 (almanac accounts lists them)").arg(n));
+        }
+    }
+    if (chosen.isEmpty()) {
+        chosen = all;
+    }
+    const QString pw = qEnvironmentVariable("ALMANAC_DAV_PASSWORD");
+    const QString stateDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    int bad = 0;
+    for (dav::Account &x : chosen) {
+        if (x.password.isEmpty() && pw.isEmpty()) {
+            err << x.name << ": no password kept; set ALMANAC_DAV_PASSWORD" << Qt::endl;
+            bad++;
+            continue;
+        }
+        dav::Result r = dav::sync(x, pw, root(), stateDir);
+        if (a.has("verbose")) {
+            for (const QString &l : r.log) {
+                out << l << '\n';
+            }
+        }
+        out << x.name << ": " << r.summary() << Qt::endl;
+        for (const QString &e : r.errors) {
+            err << x.name << ": " << e << Qt::endl;
+        }
+        x.lastSync = QDateTime::currentSecsSinceEpoch();
+        x.lastResult = r.errors.isEmpty() ? r.summary() : "problems: " + r.errors.join(" ");
+        dav::save(&x);
+        bad += r.errors.isEmpty() ? 0 : 1;
+    }
+    return bad ? 1 : 0;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -755,12 +842,12 @@ int main(int argc, char **argv)
         {"add", cmdAdd},         {"import", cmdImport},   {"export", cmdExport},     {"sync", cmdSync},
         {"backup", cmdBackup},   {"backups", cmdBackups}, {"restore", cmdRestore},   {"apps", cmdApps},
         {"install", cmdInstall}, {"uninstall", cmdUninstall}, {"voice", cmdVoice},   {"text", cmdText},
-        {"transcribe", cmdTranscribe}};
+        {"transcribe", cmdTranscribe}, {"accounts", cmdAccounts}, {"dav-sync", cmdDavSync}};
     const QString cmd = a.pos[0];
     if (!cmds.contains(cmd)) {
         return usage(QString("no command called %1").arg(cmd));
     }
-    if (cmd != "backups") { // every other command works on a card
+    if (cmd != "backups" && cmd != "accounts") { // every other command works on a card
         QString card = a.value("card", qEnvironmentVariable("ALMANAC_CARD", QSettings().value("card/last").toString()));
         if (card.isEmpty()) {
             return usage("which card? Give --card DIR or set ALMANAC_CARD");

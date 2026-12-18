@@ -39,6 +39,7 @@ class MainWindow : public QMainWindow
     void syncOverBluetooth(bool choose);
     void syncOverWifi(bool choose);
     void readDevice();
+    void syncAccounts();
     void setBackupEncryption(bool on);
     void changeBackupPassword();
     bool saveDeviceSummary(LinkClient *client, QString *why);
@@ -84,6 +85,7 @@ class MainWindow : public QMainWindow
     QAction *linkAct_;
     QAction *wifiAct_;
     QAction *encryptAct_;
+    QAction *davAct_;
     QAction *passwordAct_;
     QAction *importAct_;
     QAction *exportAct_;

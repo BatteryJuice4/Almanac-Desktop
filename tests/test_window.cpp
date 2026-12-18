@@ -48,6 +48,9 @@
 #include "weekview.h"
 #include "voicetab.h"
 #include "transcribe.h"
+#include "davdialog.h"
+#include <QComboBox>
+#include <QListWidget>
 #include <QPlainTextEdit>
 
 static void put(const QString &path, const QByteArray &text)
@@ -1118,6 +1121,34 @@ class TestWindow : public QObject
 
     // The Voice tab: the card's recordings with their text; the text corrected and saved beside
     // the recording; a new memo with a link to it and its text.
+    void davDialogs()
+    {
+        dav::Account a;
+        a.name = "Home server";
+        a.url = "https://cloud.example.org";
+        a.user = "ray";
+        a.password = "secret";
+        a.events = "https://cloud.example.org/dav/cal/ray/personal/";
+        a.contacts = "https://cloud.example.org/dav/card/ray/contacts/";
+        DavAccountDialog d(a);
+        d.show();
+        QCOMPARE(child<QComboBox>(d, "davEvents")->currentData().toString(), a.events);
+        QCOMPARE(child<QComboBox>(d, "davTodos")->currentIndex(), 0); // not synced
+        QCOMPARE(d.account().contacts, a.contacts);
+        shot(d, "dav_account");
+        dav::save(&a);
+        a.lastSync = QDateTime(QDate(2026, 12, 18), QTime(9, 30)).toSecsSinceEpoch();
+        a.lastResult = "2 sent, 5 received, 0 deleted here, 1 deleted there, 0 kept twice";
+        dav::save(&a);
+        DavAccountsDialog list;
+        list.show();
+        QCOMPARE(child<QListWidget>(list, "davAccounts")->count(), 1);
+        QVERIFY(child<QListWidget>(list, "davAccounts")->item(0)->text().startsWith("Home server — Date Book, Address"));
+        shot(list, "dav_accounts");
+        dav::remove(a.id);
+        QVERIFY(dav::accounts().isEmpty());
+    }
+
     void voiceTab()
     {
         const QString dir = card_ + "/PDA/voice/";

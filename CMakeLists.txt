@@ -32,7 +32,7 @@ if(NOT EXISTS ${PDA_ROOT}/third_party/sht4x-driver/src/sht4x.c)
 endif()
 
 # Qt is LGPLv3: link it dynamically (the default for distro and official Qt builds).
-find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets PrintSupport Network Bluetooth Test)
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets PrintSupport Network Bluetooth Xml Test)
 
 # ---- The device's code, built for the PC ----------------------------------------------
 # The shared sources plus a HAL for the PC: host folders for storage (sim/fs_posix.c),
@@ -85,6 +85,8 @@ add_library(almanac_ui STATIC
     src/devicetab.cpp
     src/cryptbackup.cpp
     src/transcribe.cpp
+    src/dav.cpp
+    src/davdialog.cpp
     src/voicetab.cpp
     src/transfer.cpp
     src/storeclient.cpp
@@ -98,7 +100,7 @@ add_library(almanac_ui STATIC
 target_include_directories(almanac_ui PUBLIC src)
 target_compile_options(almanac_ui PRIVATE -Wall -Wextra)
 target_compile_definitions(almanac_ui PRIVATE ALMANAC_DESKTOP_VERSION="${PROJECT_VERSION}")
-target_link_libraries(almanac_ui PUBLIC almanac_core Qt6::Widgets Qt6::PrintSupport Qt6::Network Qt6::Bluetooth)
+target_link_libraries(almanac_ui PUBLIC almanac_core Qt6::Widgets Qt6::PrintSupport Qt6::Network Qt6::Bluetooth Qt6::Xml)
 # Speech to text for voice memos, on this computer (whisper.cpp, MIT; src/transcribe.h). Built when
 # its submodule is there; CPU only, portable code (no -march=native) so the downloads run anywhere.
 option(ALMANAC_WHISPER "Transcribe voice memos with whisper.cpp" ON)
@@ -174,6 +176,14 @@ target_link_libraries(test_backup PRIVATE almanac_core Qt6::Core)
 add_test(NAME desktop.backup COMMAND test_backup ${CMAKE_CURRENT_BINARY_DIR}/test-backup)
 add_executable(test_transcribe tests/test_transcribe.cpp)
 target_link_libraries(test_transcribe PRIVATE almanac_ui)
+# Calendar and contacts accounts against a small CalDAV/CardDAV server in Python (when there is one).
+find_package(Python3 COMPONENTS Interpreter)
+add_executable(test_dav tests/test_dav.cpp)
+target_link_libraries(test_dav PRIVATE almanac_ui)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME desktop.dav COMMAND test_dav ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dav_server.py
+             ${CMAKE_CURRENT_BINARY_DIR}/test-dav)
+endif()
 add_executable(test_cli tests/test_cli.cpp)
 target_link_libraries(test_cli PRIVATE Qt6::Core)
 add_test(NAME desktop.cli COMMAND test_cli $<TARGET_FILE:almanac> ${CMAKE_CURRENT_BINARY_DIR}/test-cli)

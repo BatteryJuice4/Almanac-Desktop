@@ -49,6 +49,8 @@
 #include "changes.h"
 #include "cleanup.h"
 #include "devicepicker.h"
+#include "dav.h"
+#include "davdialog.h"
 #include "devicetab.h"
 #include "voicetab.h"
 #include "wifilink.h"
@@ -140,6 +142,19 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     auto *wifiPickAct = new QAction(tr("Choose or Pair &Wi-Fi Almanac…"), this);
     wifiPickAct->setToolTip(tr("Find Almanacs on this network, pair one, and sync with it"));
     connect(wifiPickAct, &QAction::triggered, this, [this] { syncOverWifi(true); });
+    davAct_ = new QAction(tr("Sync &Accounts"), this);
+    davAct_->setShortcut(QKeySequence(tr("Ctrl+Shift+A")));
+    davAct_->setToolTip(tr("Copy changes both ways between this folder and your calendar and contacts "
+                           "accounts (CalDAV, CardDAV)"));
+    davAct_->setEnabled(false);
+    connect(davAct_, &QAction::triggered, this, [this] { syncAccounts(); });
+    auto *davListAct = new QAction(tr("Calendar and &Contacts Accounts…"), this);
+    davListAct->setToolTip(tr("Nextcloud, Fastmail, iCloud and other CalDAV and CardDAV servers"));
+    connect(davListAct, &QAction::triggered, this, [this] {
+        DavAccountsDialog d(this);
+        connect(&d, &DavAccountsDialog::syncRequested, this, [this] { syncAccounts(); });
+        d.exec();
+    });
     importAct_ = new QAction(tr("&Import…"), this);
     importAct_->setShortcut(QKeySequence(tr("Ctrl+I")));
     importAct_->setToolTip(tr("Add calendars, contacts, tasks or text files from Google, Outlook, "
@@ -211,6 +226,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addAction(pickAct);
     file->addAction(wifiAct_);
     file->addAction(wifiPickAct);
+    file->addAction(davAct_);
+    file->addAction(davListAct);
     auto *showAct = file->addAction(tr("Show C&hanges before Syncing"));
     showAct->setObjectName("sync-preview");
     showAct->setCheckable(true);
@@ -555,6 +572,7 @@ bool MainWindow::openCard(const QString &folder, bool ask)
     syncAct_->setEnabled(true);
     linkAct_->setEnabled(true);
     wifiAct_->setEnabled(true);
+    davAct_->setEnabled(true);
     importAct_->setEnabled(true);
     exportAct_->setEnabled(true);
     printAct_->setEnabled(true);
@@ -1152,6 +1170,69 @@ void MainWindow::readDevice()
         d->activate(true);
     }
     statusBar()->showMessage(tr("Read from %1.").arg(label));
+}
+
+// File ▸ Sync Accounts: every calendar and contacts account with the open folder (dav.h).
+void MainWindow::syncAccounts()
+{
+    if (!Card::instance().isOpen()) {
+        QMessageBox::information(this, tr("Sync Accounts"), tr("Open a card or folder first."));
+        return;
+    }
+    QList<dav::Account> all = dav::accounts();
+    if (all.isEmpty()) {
+        DavAccountsDialog d(this);
+        d.exec();
+        all = dav::accounts();
+        if (all.isEmpty()) {
+            return;
+        }
+    }
+    if (!leaveTab()) {
+        return;
+    }
+    const QString root = Card::instance().root();
+    const QString stateDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    QStringList lines, problems;
+    int changes = 0;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    for (dav::Account &a : all) {
+        QString pw = a.password;
+        if (pw.isEmpty()) {
+            QApplication::restoreOverrideCursor();
+            bool ok = false;
+            pw = QInputDialog::getText(this, tr("Sync Accounts"), tr("The password for %1 (%2):").arg(a.name, a.user),
+                                       QLineEdit::Password, {}, &ok);
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            if (!ok || pw.isEmpty()) {
+                continue;
+            }
+        }
+        statusBar()->showMessage(tr("Syncing with %1…").arg(a.name));
+        QApplication::processEvents();
+        dav::Result r = dav::sync(a, pw, root, stateDir, [this, &a](const QString &what) {
+            statusBar()->showMessage(tr("Syncing with %1: %2").arg(a.name, what));
+            QApplication::processEvents();
+        });
+        changes += r.up + r.down + r.deletedHere + r.deletedThere + r.conflicts;
+        a.lastSync = QDateTime::currentSecsSinceEpoch();
+        a.lastResult = r.errors.isEmpty() ? r.summary() : tr("problems: %1").arg(r.errors.join(" "));
+        dav::save(&a);
+        lines << a.name + ": " + r.summary();
+        for (const QString &e : r.errors) {
+            problems << a.name + ": " + e;
+        }
+    }
+    QApplication::restoreOverrideCursor();
+    History::instance().clear(); // the records changed underneath the undo steps
+    Card::instance().useFolder({});
+    if (lastTab_ >= 0) {
+        static_cast<Tab *>(tabs_->currentWidget())->activate(true);
+    }
+    statusBar()->showMessage(tr("Accounts synced: %n change(s).", nullptr, changes));
+    if (!problems.isEmpty()) {
+        QMessageBox::warning(this, tr("Sync Accounts"), lines.join("\n") + "\n\n" + problems.join("\n"));
+    }
 }
 
 QString MainWindow::backupFolder() const

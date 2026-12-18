@@ -110,6 +110,12 @@ os/         the Almanac OS repo (submodule, pinned)
 - [x] The command-line tool `almanac` (2026-12-18, `src/cli.cpp`, `docs/cli.md`): records, add,
       import/export, sync, backups, apps, voice text; the window's settings and sync state; in
       every download (AppImage `cli` or a link named `almanac`); `test_cli` runs it.
+- [x] Calendar and contacts accounts (2026-12-18, `src/dav.cpp`, `src/davdialog.cpp`, `docs/dav.md`):
+      CalDAV/CardDAV discovery and two-way sync of Date Book, To Do and Address, DAV Sync's rules
+      (the Apps repo's `plan.rs`; keep them the same), state per account/folder/kind in the app data;
+      File ▸ Sync Accounts, `almanac accounts` / `dav-sync`; `test_dav` against `tests/dav_server.py`.
+      The VTODO conversion is `transfer::vtodoOf` / `todoFromVtodo`, shared with import/export.
+      Untested against a real service.
 - [x] Import / export for Google, Outlook, Thunderbird (standard files) (2026-11-24,
       `src/transfer.cpp`, `tests/test_transfer.cpp`).
 - [x] Windows and macOS builds (2026-12-01): GitHub Actions on every push

@@ -124,6 +124,16 @@ transcribe voice memos. `almanac --help` lists the commands; `docs/cli.md` has t
 to find it in each download (the AppImage runs it as `… .AppImage cli …`, or through a link called
 `almanac`).
 
+## Calendar and contacts accounts
+
+**File ▸ Calendar and Contacts Accounts…** adds a CalDAV/CardDAV account (Nextcloud, Fastmail,
+iCloud with an app password, Radicale, Baïkal…): the server's address and sign-in, **Find
+Calendars**, then a calendar, task list and address book. **File ▸ Sync Accounts** keeps the open
+folder's Date Book, To Do and Address in step with them, both ways, with the same rules as the
+Almanac's DAV Sync app: both copies kept when a record changed on both sides, private records sent
+only if the account says so, encrypted ones never. `almanac dav-sync` does it from a script.
+Details: `docs/dav.md`.
+
 ## Voice memos as text
 
 The **Voice** tab lists Voice Memo's recordings (`PDA/voice/`) with their text. **Transcribe**

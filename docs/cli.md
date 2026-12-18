@@ -36,6 +36,8 @@ Almanac Desktop opened last.
 | `backups [--in DIR]` | the backups, newest first |
 | `restore BACKUP` | replaces the card's PDA folder (the card is backed up first); an encrypted backup asks for its password, or reads `$ALMANAC_BACKUP_PASSWORD` |
 | `apps` / `install PACKAGE` / `uninstall ID` | card apps (`.pda` files or folders) |
+| `accounts` | the calendar and contacts accounts added in the window: name, what each keeps in step, its address |
+| `dav-sync [ACCOUNT...] [--verbose]` | syncs the card with those accounts (all without names; `docs/dav.md`); an account with no remembered password takes `$ALMANAC_DAV_PASSWORD`; `--verbose` lists each change |
 | `voice` | the recordings, and whether each has text |
 | `transcribe [NAME...] [--all] [--model FILE] [--language CODE]` | text for the named recordings, or all without text, on this computer (the speech model chosen in the window, or `--model`) |
 | `text NAME` | a recording's text |

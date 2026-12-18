@@ -724,39 +724,17 @@ void importCalendar(const QString &root, const QByteArray &text, ImportResult *r
     QList<Incoming> in;
     int cut = 0;
     for (const QByteArray &task : tasks) {
-        QList<QByteArray> lines = unfold(task);
         todo_t t;
-        memset(&t, 0, sizeof(t));
-        QString summary = unescape(firstValue(lines, "SUMMARY")).simplified();
-        if (summary.isEmpty()) {
+        bool cutText = false, longRule = false;
+        if (!todoFromVtodo(task, &t, &cutText, &longRule)) {
             continue;
         }
-        QByteArray s = summary.toUtf8();
-        if (s.size() >= TODO_TEXT_MAX) {
-            int at = TODO_TEXT_MAX - 1;
-            while (at > 0 && (s[at] & 0xC0) == 0x80) {
-                at--; /* not inside a UTF-8 character */
-            }
-            s.truncate(at);
-            cut++;
+        cut += cutText ? 1 : 0;
+        if (longRule) {
+            res->notes << QObject::tr("\"%1\" repeats by a rule too long for the device.")
+                              .arg(QString::fromUtf8(t.text).left(40));
         }
-        memcpy(t.text, s.constData(), (size_t)s.size());
-        int prio = firstValue(lines, "PRIORITY").trimmed().toInt();
-        t.priority = (uint8_t)(prio <= 0 ? 1 : qBound(1, (prio + 1) / 2, 5));
-        QByteArray status = firstValue(lines, "STATUS").trimmed().toUpper();
-        t.done = status == "COMPLETED" || !firstValue(lines, "COMPLETED").isEmpty();
-        QByteArray due = firstValue(lines, "DUE").trimmed();
-        QDate d = QDate::fromString(QString::fromUtf8(due.left(8)), "yyyyMMdd");
-        t.due = d.isValid() ? toDays(d) : TODO_NO_DUE;
-        t.priv = isPrivate(lines);
-        const QByteArray rule = firstValue(lines, "RRULE").trimmed();
-        if (!rule.isEmpty() && t.due != TODO_NO_DUE && !t.done) {
-            if (rule.size() < int(sizeof(t.repeat))) {
-                memcpy(t.repeat, rule.constData(), size_t(rule.size()));
-            } else {
-                res->notes << QObject::tr("\"%1\" repeats by a rule too long for the device.").arg(summary.left(40));
-            }
-        }
+        QList<QByteArray> lines = unfold(task);
         QByteArray uid = firstValue(lines, "UID").trimmed();
         Incoming r;
         r.hasUid = true;
@@ -842,6 +820,92 @@ const char kTodoName[] = "Almanac To Do.ics";
 const char kMemoName[] = "Almanac Memos";
 
 } // namespace
+
+QByteArray vtodoOf(const todo_t &t, const QByteArray &now)
+{
+    QByteArray cal = "BEGIN:VTODO\r\nUID:" + QByteArray(t.id) + "\r\nDTSTAMP:" + now + "\r\n";
+    if (t.changed > 0) {
+        cal += "LAST-MODIFIED:" +
+               QDateTime::fromSecsSinceEpoch(t.changed, QTimeZone::utc()).toString("yyyyMMdd'T'HHmmss'Z'").toUtf8() +
+               "\r\n";
+    }
+    cal += "SUMMARY:" + escape(QString::fromUtf8(t.text)) + "\r\n";
+    cal += "PRIORITY:" + QByteArray::number(t.priority * 2 - 1) + "\r\n";
+    if (t.due != TODO_NO_DUE) {
+        cal += "DUE;VALUE=DATE:" + fromDays(t.due).toString("yyyyMMdd").toUtf8() + "\r\n";
+        if (t.repeat[0]) {
+            cal += "RRULE:" + QByteArray(t.repeat) + "\r\n";
+        }
+    }
+    if (t.parent[0]) {
+        cal += "RELATED-TO;RELTYPE=PARENT:" + QByteArray(t.parent) + "\r\n";
+    }
+    cal += t.done ? "STATUS:COMPLETED\r\n" : "STATUS:NEEDS-ACTION\r\n";
+    if (t.priv) {
+        cal += "CLASS:PRIVATE\r\n";
+    }
+    return cal + "END:VTODO\r\n";
+}
+
+bool todoFromVtodo(const QByteArray &task, todo_t *out, bool *cut, bool *longRule)
+{
+    QList<QByteArray> lines = unfold(task);
+    todo_t &t = *out;
+    memset(&t, 0, sizeof(t));
+    QString summary = unescape(firstValue(lines, "SUMMARY")).simplified();
+    if (summary.isEmpty()) {
+        return false;
+    }
+    QByteArray s = summary.toUtf8();
+    if (s.size() >= TODO_TEXT_MAX) {
+        int at = TODO_TEXT_MAX - 1;
+        while (at > 0 && (s[at] & 0xC0) == 0x80) {
+            at--; /* not inside a UTF-8 character */
+        }
+        s.truncate(at);
+        if (cut) {
+            *cut = true;
+        }
+    }
+    memcpy(t.text, s.constData(), (size_t)s.size());
+    int prio = firstValue(lines, "PRIORITY").trimmed().toInt();
+    t.priority = (uint8_t)(prio <= 0 ? 1 : qBound(1, (prio + 1) / 2, 5));
+    QByteArray status = firstValue(lines, "STATUS").trimmed().toUpper();
+    t.done = status == "COMPLETED" || !firstValue(lines, "COMPLETED").isEmpty();
+    QByteArray due = firstValue(lines, "DUE").trimmed();
+    QDate d = QDate::fromString(QString::fromUtf8(due.left(8)), "yyyyMMdd");
+    t.due = d.isValid() ? toDays(d) : TODO_NO_DUE;
+    t.priv = isPrivate(lines);
+    const QByteArray rule = firstValue(lines, "RRULE").trimmed();
+    if (!rule.isEmpty() && t.due != TODO_NO_DUE && !t.done) {
+        if (rule.size() < int(sizeof(t.repeat))) {
+            memcpy(t.repeat, rule.constData(), size_t(rule.size()));
+        } else if (longRule) {
+            *longRule = true;
+        }
+    }
+    for (const QByteArray &l : lines) { // RELATED-TO (RELTYPE PARENT, the default): a sub-item
+        if (l.toUpper().startsWith("RELATED-TO") && !l.toUpper().contains("RELTYPE=CHILD") &&
+            !l.toUpper().contains("RELTYPE=SIBLING")) {
+            QByteArray p = l.mid(l.indexOf(':') + 1).trimmed();
+            if (p.size() < int(sizeof(t.parent))) {
+                memcpy(t.parent, p.constData(), size_t(p.size()));
+            }
+            break;
+        }
+    }
+    const QByteArray uid = firstValue(lines, "UID").trimmed();
+    if (uid.size() < int(sizeof(t.id))) {
+        memcpy(t.id, uid.constData(), size_t(uid.size()));
+    }
+    const QByteArray lm = firstValue(lines, "LAST-MODIFIED").trimmed();
+    QDateTime when = QDateTime::fromString(QString::fromLatin1(lm), "yyyyMMdd'T'HHmmss'Z'");
+    if (when.isValid()) {
+        when.setTimeZone(QTimeZone::utc());
+        t.changed = when.toSecsSinceEpoch();
+    }
+    return true;
+}
 
 QString importFilter()
 {
@@ -1013,27 +1077,7 @@ QStringList exportTo(const QString &pcRoot, const QString &dir, const ExportOpti
                 if (opt.skipPrivate && t->priv) {
                     continue;
                 }
-                cal += "BEGIN:VTODO\r\nUID:" + QByteArray(t->id) + "\r\nDTSTAMP:" + now + "\r\n";
-                if (t->changed > 0) {
-                    cal += "LAST-MODIFIED:" +
-                           QDateTime::fromSecsSinceEpoch(t->changed, QTimeZone::utc())
-                               .toString("yyyyMMdd'T'HHmmss'Z'")
-                               .toUtf8() +
-                           "\r\n";
-                }
-                cal += "SUMMARY:" + escape(QString::fromUtf8(t->text)) + "\r\n";
-                cal += "PRIORITY:" + QByteArray::number(t->priority * 2 - 1) + "\r\n";
-                if (t->due != TODO_NO_DUE) {
-                    cal += "DUE;VALUE=DATE:" + fromDays(t->due).toString("yyyyMMdd").toUtf8() + "\r\n";
-                    if (t->repeat[0]) {
-                        cal += "RRULE:" + QByteArray(t->repeat) + "\r\n";
-                    }
-                }
-                cal += t->done ? "STATUS:COMPLETED\r\n" : "STATUS:NEEDS-ACTION\r\n";
-                if (t->priv) {
-                    cal += "CLASS:PRIVATE\r\n";
-                }
-                cal += "END:VTODO\r\n";
+                cal += vtodoOf(*t, now);
             }
             writeOut(dir + "/" + kTodoName, cal + "END:VCALENDAR\r\n", &written, errors);
         }

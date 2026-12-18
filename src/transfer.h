@@ -16,8 +16,18 @@
 
 #include <QStringList>
 
+extern "C" {
+#include "apps/todo/todo_db.h"
+}
+
 namespace transfer
 {
+
+// A to-do as an iCalendar VTODO (no VCALENDAR around it), DTSTAMP `now`; a sub-item's parent as
+// RELATED-TO. And back: the first VTODO in `ics` (false if it has no summary); `cut` when its
+// text was too long, `longRule` when its repeat rule was.
+QByteArray vtodoOf(const todo_t &t, const QByteArray &now);
+bool todoFromVtodo(const QByteArray &ics, todo_t *out, bool *cut = nullptr, bool *longRule = nullptr);
 
 struct ImportResult {
     int added = 0, updated = 0, unchanged = 0;
