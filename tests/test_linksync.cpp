@@ -17,6 +17,8 @@
 
 #include <QProcessEnvironment>
 #include <QSettings>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtEndian>
 
 static int s_fail;
@@ -211,6 +213,11 @@ static SyncResult wifiSession(bool pairFirst, bool *merged)
             std::fprintf(stderr, "sync error: %s\n", qPrintable(e));
         }
         ls.finish();
+        pdalink::Message m; /* the Device page's summary, sealed like the rest */
+        CHECK(client.request({{"op", "device"}}, {}, &m, &why) && m.ok());
+        QJsonObject info = QJsonDocument::fromJson(m.body).object();
+        CHECK(info.value("format").toInt() == 1 && info.value("battery").isObject());
+        CHECK(info.value("name").toString() == t.deviceName());
     }
     CHECK(t.deviceName().size() > 0);
     client.close();

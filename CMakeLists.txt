@@ -79,6 +79,7 @@ add_library(almanac_ui STATIC
     src/devicepicker.cpp
     src/wifilink.cpp
     src/wifipicker.cpp
+    src/devicetab.cpp
     src/transfer.cpp
     src/storeclient.cpp
     src/storewindow.cpp

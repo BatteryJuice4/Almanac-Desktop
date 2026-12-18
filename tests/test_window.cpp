@@ -35,6 +35,7 @@
 #include "bookstab.h"
 #include "finder.h"
 #include "history.h"
+#include "devicetab.h"
 #include "wifipicker.h"
 #include "mainwindow.h"
 #include "picturestab.h"
@@ -1110,6 +1111,61 @@ class TestWindow : public QObject
         QVERIFY(!WifiPicker::remembered(&again));
         QVERIFY(wifilink::clientId().size() == 16);
         QCOMPARE(wifilink::clientId(), wifilink::clientId()); /* made once */
+    }
+
+    // The Device page: the summary the device left on the card (os/devinfo.c), a week of
+    // battery history, space, and the card's apps.
+    void deviceTab()
+    {
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        QByteArray power;
+        int pct = 90;
+        for (int h = 7 * 24; h >= 0; h -= 3) { // a reading every 3 hours, charged each Sunday
+            const qint64 t = now - h * 3600;
+            if (h == 4 * 24) {
+                power += QByteArray("[") + QByteArray::number(t) + ", 6, " + QByteArray::number(pct) + "], ";
+                pct = 100;
+                power += QByteArray("[") + QByteArray::number(t + 7200) + ", 7, 100], ";
+            }
+            power += QByteArray("[") + QByteArray::number(t) + ", 8, " + QByteArray::number(pct) + "], ";
+            pct = qMax(5, pct - 1);
+        }
+        power.chop(2);
+        put(card_ + "/PDA/.device.json",
+            "{\"format\": 1, \"time\": " + QByteArray::number(now) +
+                ", \"name\": \"Ray's Almanac\", \"os\": \"v1.0\", \"api\": 62, \"battery\": {\"percent\": "
+                "52, \"mv\": 3800, \"source\": \"battery\", \"charging\": false, \"full\": false, "
+                "\"hours_left\": 130}, \"card\": {\"total_kb\": 31154688, \"free_kb\": 20000000}, "
+                "\"flash\": {\"total_kb\": 8192, \"free_kb\": 6000}, \"apps\": [{\"id\": \"tally\", "
+                "\"name\": \"Tally\", \"version\": \"1.0\", \"native\": false}], \"power\": [" +
+                power + "], \"later\": \"a key this version does not know\"}\n");
+        DeviceInfo d = DeviceTab::parse(get(card_ + "/PDA/.device.json"));
+        QVERIFY(d.valid);
+        QCOMPARE(d.name, QString("Ray's Almanac"));
+        QCOMPARE(d.percent, 52);
+        QCOMPARE(d.apps.size(), 1);
+        QVERIFY(d.power.size() > 50);
+        QVERIFY(!DeviceTab::parse("{\"name\": \"no format\"}").valid);
+        QCOMPARE(DeviceTab::hoursText(130), QString("about 5 days"));
+        QCOMPARE(DeviceTab::hoursText(20), QString("about 20 hours"));
+
+        MainWindow w;
+        openDay(w, QDate(2026, 12, 8));
+        auto *tabs = w.findChild<QTabWidget *>();
+        QCOMPARE(tabs->tabText(6), QString("Device"));
+        tabs->setCurrentIndex(6);
+        auto *tab = w.findChild<DeviceTab *>();
+        QVERIFY(tab && tab->info().valid);
+        bool saw = false;
+        for (QLabel *l : tab->findChildren<QLabel *>()) {
+            saw |= l->text().contains("52%") && l->text().contains("about 5 days left");
+        }
+        QVERIFY(saw);
+        // no apps folder on this card: the summary's list
+        auto *apps = child<QTreeWidget>(w, "deviceApps");
+        QCOMPARE(apps->topLevelItemCount(), 1);
+        QCOMPARE(apps->topLevelItem(0)->text(0), QString("Tally"));
+        shot(w, "device_tab");
     }
 };
 

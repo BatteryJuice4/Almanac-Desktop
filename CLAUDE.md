@@ -98,6 +98,8 @@ os/         the Almanac OS repo (submodule, pinned)
 - [x] Sync over Wi-Fi (PDA Link over TCP, mDNS, pairing with a code, AES-256-GCM through the
       OS's `os/linksec.c`) (2026-12-18, `src/wifilink.cpp`, `src/wifipicker.cpp`; tested against
       the simulator's `--link-port` by `test_linksync`, untested with a real device).
+- [x] The Device page (2026-12-18, `src/devicetab.cpp`): battery and its history, space, OS version,
+      apps and updates, from the device's `PDA/.device.json` or its `device` link request.
 - [x] Import / export for Google, Outlook, Thunderbird (standard files) (2026-11-24,
       `src/transfer.cpp`, `tests/test_transfer.cpp`).
 - [x] Windows and macOS builds (2026-12-01): GitHub Actions on every push

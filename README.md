@@ -116,6 +116,16 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
 - Tested against the device simulator (`pda-sim`'s `phone socket`) by `test_linksync`;
   untested with a real device until the hardware exists.
 
+## The Device page
+
+The **Device** tab shows the Almanac in one place: its battery now and over the last week (time on
+the charger shaded) with how long it should last, the space on its card and inside, its OS version,
+and the installed apps with any updates (from the store lists already read; **Check for Updates…**
+opens the App Store's Updates). It reads the summary the Almanac leaves on its card
+(`PDA/.device.json`, `os/docs/link.md` "Device summary"), written at each USB sync and after a
+sync over Wi-Fi or Bluetooth (Desktop asks for it then). **Read from Almanac** asks the paired
+Almanac for a fresh one over Wi-Fi, or Bluetooth if none is paired over Wi-Fi.
+
 ## Sync over Wi-Fi
 
 **File ▸ Sync over Wi-Fi** (Ctrl+Shift+W) does the same over the home network, faster and

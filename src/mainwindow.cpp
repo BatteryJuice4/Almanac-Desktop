@@ -31,6 +31,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -45,6 +46,7 @@
 #include "changes.h"
 #include "cleanup.h"
 #include "devicepicker.h"
+#include "devicetab.h"
 #include "wifilink.h"
 #include "wifipicker.h"
 #include "finder.h"
@@ -69,15 +71,21 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     setWindowTitle(tr("Almanac Desktop"));
     tabs_ = new QTabWidget(this);
     Tab *pages[] = {new CalendarTab(tabs_), new ContactsTab(tabs_), new TodoTab(tabs_),
-                    new MemoTab(tabs_), new PicturesTab(tabs_), new BooksTab(tabs_)};
+                    new MemoTab(tabs_), new PicturesTab(tabs_), new BooksTab(tabs_),
+                    new DeviceTab(tabs_)};
     const char *names[] = {QT_TR_NOOP("Date Book"), QT_TR_NOOP("Address"), QT_TR_NOOP("To Do"),
-                           QT_TR_NOOP("Memos"), QT_TR_NOOP("Pictures"), QT_TR_NOOP("Books")};
+                           QT_TR_NOOP("Memos"), QT_TR_NOOP("Pictures"), QT_TR_NOOP("Books"),
+                           QT_TR_NOOP("Device")};
     for (int i = 0; i < int(std::size(pages)); i++) {
         tabs_->addTab(pages[i], tr(names[i]));
         connect(pages[i], &Tab::touched, this, &MainWindow::showUndo);
         connect(pages[i], &Tab::status, this,
                 [this](const QString &s) { statusBar()->showMessage(s); });
     }
+    auto *device = static_cast<DeviceTab *>(pages[6]);
+    connect(device, &DeviceTab::readRequested, this, [this] { readDevice(); });
+    connect(device, &DeviceTab::updatesRequested, this, [this] { openStore({}, "updates"); });
+    connect(device, &DeviceTab::firmwareRequested, this, [this] { runFirmwareUpdate(this); });
     connect(static_cast<CalendarTab *>(pages[0]), &CalendarTab::todoPicked, this,
             [this](const QString &id) { openFound(Card::ToDo, id); }, Qt::QueuedConnection);
     tabs_->setEnabled(false);
@@ -1048,6 +1056,7 @@ bool MainWindow::syncOverLink(LinkTransport *transport, const QString &deviceKey
     SyncResult r = ls.run(merge, step);
     History::instance().clear();
     ls.finish();
+    saveDeviceSummary(&client, nullptr); // for the Device page
     client.close();
     progress.close();
     reactivate.dismiss();
@@ -1058,6 +1067,73 @@ bool MainWindow::syncOverLink(LinkTransport *transport, const QString &deviceKey
     showSyncResult(r, title,
                    merge ? tr("Merged with %1.").arg(name) : tr("Synced with %1.").arg(name));
     return true;
+}
+
+// Asks the Almanac for its summary (os/docs/link.md "Device summary") and keeps it as the open
+// folder's PDA/.device.json, where the Device page reads it.
+bool MainWindow::saveDeviceSummary(LinkClient *client, QString *why)
+{
+    QString err;
+    pdalink::Message m;
+    if (!client->request({{"op", "device"}}, {}, &m, &err, 15000) || !m.ok() ||
+        !DeviceTab::parse(m.body).valid) {
+        if (why) {
+            *why = err.isEmpty() ? tr("The Almanac did not send its summary (it may need a newer "
+                                      "version of Almanac OS).")
+                                 : err;
+        }
+        return false;
+    }
+    QDir().mkpath(Card::instance().root() + "/PDA");
+    QSaveFile f(Card::instance().root() + "/PDA/.device.json");
+    if (!f.open(QIODevice::WriteOnly) || f.write(m.body) != m.body.size() || !f.commit()) {
+        if (why) {
+            *why = f.errorString();
+        }
+        return false;
+    }
+    return true;
+}
+
+// Device ▸ Read from Almanac: over Wi-Fi to the Almanac paired there, else over Bluetooth.
+void MainWindow::readDevice()
+{
+    if (!Card::instance().isOpen()) {
+        return;
+    }
+    wifilink::Pairing p;
+    LinkTransport *t = nullptr;
+    QString label;
+    if (WifiPicker::remembered(&p)) {
+        t = new wifilink::Transport(p, this);
+        label = p.name.isEmpty() ? p.host : p.name;
+    } else if (DevicePicker::remembered().isValid()) {
+        t = new BleLinkTransport(DevicePicker::remembered(), this);
+        label = DevicePicker::label(DevicePicker::remembered());
+    } else {
+        QMessageBox::information(this, tr("Read from Almanac"),
+                                 tr("Pair an Almanac first: File ▸ Choose or Pair Wi-Fi Almanac…, or "
+                                    "File ▸ Choose Bluetooth Almanac…. A USB sync brings the summary "
+                                    "too."));
+        return;
+    }
+    auto done = qScopeGuard([t] { t->deleteLater(); });
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    statusBar()->showMessage(tr("Asking %1…").arg(label));
+    LinkClient client(t);
+    QString why;
+    bool ok = client.open(15000, &why) && saveDeviceSummary(&client, &why);
+    client.close();
+    QApplication::restoreOverrideCursor();
+    if (!ok) {
+        statusBar()->clearMessage();
+        QMessageBox::warning(this, tr("Read from Almanac"), tr("Could not read %1.\n\n%2").arg(label, why));
+        return;
+    }
+    if (auto *d = qobject_cast<DeviceTab *>(tabs_->currentWidget())) {
+        d->activate(true);
+    }
+    statusBar()->showMessage(tr("Read from %1.").arg(label));
 }
 
 QString MainWindow::backupFolder() const

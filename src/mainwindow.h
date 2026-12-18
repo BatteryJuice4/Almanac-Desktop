@@ -12,6 +12,7 @@ class Finder;
 class FinderPage;
 class Tab;
 class LinkTransport;
+class LinkClient;
 struct SyncResult;
 
 class MainWindow : public QMainWindow
@@ -37,6 +38,8 @@ class MainWindow : public QMainWindow
     // yet: find one first).
     void syncOverBluetooth(bool choose);
     void syncOverWifi(bool choose);
+    void readDevice();
+    bool saveDeviceSummary(LinkClient *client, QString *why);
     // Syncs over a PDA Link connection (taken over); `deviceKey` names the device's sync
     // state. False if it could not connect.
     bool syncOverLink(LinkTransport *transport, const QString &deviceKey, const QString &label,
