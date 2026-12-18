@@ -46,8 +46,10 @@ static Run run(const QStringList &args, const QByteArray &input = {}, const QStr
     p.write(input);
     p.closeWriteChannel();
     p.waitForFinished(120000);
-    Run r{p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1, QString::fromUtf8(p.readAllStandardOutput()),
-          QString::fromUtf8(p.readAllStandardError())};
+    // (Windows ends lines with CR LF on standard output)
+    Run r{p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1,
+          QString::fromUtf8(p.readAllStandardOutput()).replace("\r\n", "\n"),
+          QString::fromUtf8(p.readAllStandardError()).replace("\r\n", "\n")};
     if (qEnvironmentVariableIsSet("TEST_CLI_VERBOSE")) {
         std::fprintf(stderr, "$ almanac %s -> %d\n%s%s", qPrintable(args.join(' ')), r.code, qPrintable(r.out),
                      qPrintable(r.err));
