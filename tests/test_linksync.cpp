@@ -13,6 +13,11 @@
 #include "link.h"
 #include "linksync.h"
 #include "records.h"
+#include "wifilink.h"
+
+#include <QProcessEnvironment>
+#include <QSettings>
+#include <QtEndian>
 
 static int s_fail;
 #define CHECK(c)                                                                                  \
@@ -138,6 +143,135 @@ static SyncResult session(bool *merged = nullptr)
     return res;
 }
 
+// Over Wi-Fi: the simulator listens on a real port (--link-port), Desktop pairs with it (the
+// script taps Pair once the code shows), then syncs through the sealed transport.
+static SyncResult wifiSession(bool pairFirst, bool *merged)
+{
+    SyncResult res;
+    quint16 port = (quint16)(20000 + QRandomGenerator::global()->bounded(20000));
+    QProcess sim;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("PDA_SIM_REAL_NET", "1");
+    sim.setProcessEnvironment(env);
+    sim.setProcessChannelMode(QProcess::SeparateChannels);
+    QString script = s_os + "/tests/web/desksync.txt";
+    if (!pairFirst) { /* already paired: only the sync */
+        QFile in(script);
+        CHECK(in.open(QIODevice::ReadOnly));
+        QByteArray t = in.readAll();
+        t = t.left(t.indexOf("tap 102 224")) + "app memo\nwait 50\ndesktop await left\nwait 50\n";
+        script = s_work + "/desksync2.txt";
+        QFile out(script);
+        CHECK(out.open(QIODevice::WriteOnly));
+        out.write(t);
+    }
+    sim.start(s_sim, {"--headless", "--script", script, "--data-dir", s_dev, "--link-port",
+                      QString::number(port)});
+    QByteArray err;
+    while (!err.contains("Wi-Fi sync listening") && sim.state() != QProcess::NotRunning) {
+        sim.waitForReadyRead(200);
+        err += sim.readAllStandardError();
+    }
+    CHECK(err.contains("Wi-Fi sync listening"));
+
+    QString why;
+    wifilink::Pairing p;
+    if (pairFirst) {
+        quint32 shown = 1000000;
+        bool ok = wifilink::pair(
+            "127.0.0.1", port, "test pc",
+            [&](quint32 code, const QString &device) {
+                shown = code;
+                CHECK(!device.isEmpty());
+                return true;
+            },
+            &p, &why);
+        if (!ok) {
+            std::fprintf(stderr, "pairing: %s\n", qPrintable(why));
+        }
+        CHECK(ok && shown < 1000000 && p.key.size() == 32 && p.deviceId.size() == 16);
+        CHECK(wifilink::pairings().size() == 1);
+    } else {
+        CHECK(wifilink::pairings().size() == 1);
+        p = wifilink::pairings().value(0);
+        p.port = port; /* the simulator listens on a new port each time */
+    }
+    wifilink::Transport t(p);
+    LinkClient client(&t);
+    CHECK(client.open(8000, &why));
+    LinkSync ls(&client, s_pc, s_work + "/wifistate");
+    bool ok = ls.start("test", &why) && ls.pull({}, &why);
+    if (!ok) {
+        std::fprintf(stderr, "wi-fi session: %s\n", qPrintable(why));
+        s_fail++;
+    } else {
+        *merged = ls.firstSync() || ls.mergeNext();
+        res = ls.run(*merged, {});
+        for (const QString &e : res.errors) {
+            std::fprintf(stderr, "sync error: %s\n", qPrintable(e));
+        }
+        ls.finish();
+    }
+    CHECK(t.deviceName().size() > 0);
+    client.close();
+    sim.waitForFinished(30000);
+    err += sim.readAllStandardError();
+    if (sim.exitCode() != 0 || !ok || getenv("SHOW_SIM")) {
+        std::fprintf(stderr, "simulator (exit %d):\n%s\n", sim.exitCode(), err.constData());
+        s_fail += sim.exitCode() != 0;
+    }
+    return res;
+}
+
+// An mDNS answer as lwIP's responder sends it: PTR, SRV, TXT and A.
+static void mdnsAnswer()
+{
+    QByteArray p;
+    p.append("\x00\x00\x84\x00\x00\x00\x00\x04\x00\x00\x00\x00", 12);
+    auto name = [&](const QList<QByteArray> &labels) {
+        for (const QByteArray &l : labels) {
+            p.append((char)l.size());
+            p.append(l);
+        }
+        p.append('\0');
+    };
+    auto rr = [&](quint16 type, const QByteArray &data) {
+        char h[10] = {0};
+        qToBigEndian<quint16>(type, h);
+        qToBigEndian<quint16>(1, h + 2);
+        qToBigEndian<quint32>(120, h + 4);
+        qToBigEndian<quint16>((quint16)data.size(), h + 8);
+        p.append(h, 10);
+        p.append(data);
+    };
+    name({"_almanac-link", "_tcp", "local"});
+    QByteArray inst;
+    inst.append((char)7).append("Almanac").append("\xc0\x0c", 2); /* pointer to the service */
+    int instAt = (int)p.size() + 10;
+    rr(12, inst);
+    p.append("\xc0", 1).append((char)instAt); /* the instance name, by pointer */
+    QByteArray srv("\x00\x00\x00\x00\x12\x88", 6);
+    srv.append((char)7).append("almanac").append((char)5).append("local").append('\0');
+    rr(33, srv);
+    p.append("\xc0", 1).append((char)instAt);
+    rr(16, QByteArray("\x13id=0123456789abcdef\x03v=1", 24));
+    name({"almanac", "local"});
+    rr(1, QByteArray("\xc0\xa8\x01\x17", 4));
+    wifilink::Finder f;
+    QList<wifilink::Found> got;
+    QObject::connect(&f, &wifilink::Finder::found, [&](const wifilink::Found &x) { got.append(x); });
+    f.parseForTest(p, QHostAddress("10.0.0.9"));
+    CHECK_EQ(got.size(), 1);
+    if (!got.isEmpty()) {
+        CHECK(got[0].name == "Almanac");
+        CHECK(got[0].host == "192.168.1.23");
+        CHECK_EQ(got[0].port, 4744);
+        CHECK(got[0].deviceId == "0123456789abcdef");
+    }
+    CHECK(wifilink::Finder::question().size() == 12 + 26 + 4);
+    CHECK(wifilink::codeText(7042) == "007 042");
+}
+
 static void packets()
 {
     using namespace pdalink;
@@ -176,7 +310,12 @@ int main(int argc, char **argv)
     }
     s_work = argv[1];
     s_os = argv[2];
+    QSettings::setDefaultFormat(QSettings::IniFormat); /* the test's own pairings */
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, s_work + "/settings");
+    QCoreApplication::setOrganizationName("AlmanacTest");
+    QCoreApplication::setApplicationName("test_linksync");
     packets();
+    mdnsAnswer();
     if (argc < 4) {
         std::printf("packets ok; no simulator given, protocol sync not tested\n");
         return s_fail ? 1 : 0;
@@ -280,6 +419,25 @@ int main(int argc, char **argv)
         CHECK(privOnDevice); /* still private, under the name the device gave it */
         CHECK(!QFile::exists(s_pc + "/PDA/memos/0100.md"));
     }
+
+    // 4. Over Wi-Fi: pair, then sync a memo written on the PC; then again, already paired.
+    QSettings().remove("wifi");
+    put(s_pc, "memos/0200.md", "Over the air\n\nsent by Wi-Fi\n");
+    r = wifiSession(true, &merged);
+    CHECK(merged && r.ok()); /* a new device key: its first sync merges */
+    CHECK(same(s_pc, s_dev + "/sd"));
+    {
+        bool there = false;
+        for (const rec::Rec &m : recs(s_dev + "/sd", rec::KMemo)) {
+            there |= m.text.startsWith("Over the air");
+        }
+        CHECK(there);
+    }
+    put(s_pc, "todo.json", "[]\n");
+    r = wifiSession(false, &merged);
+    CHECK(!merged && r.ok());
+    CHECK_EQ(recs(s_dev + "/sd", rec::KTodo).size(), 0);
+    CHECK(same(s_pc, s_dev + "/sd"));
 
     std::printf(s_fail ? "FAILED\n" : "ok\n");
     return s_fail ? 1 : 0;

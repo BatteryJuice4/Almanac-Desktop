@@ -116,6 +116,23 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
 - Tested against the device simulator (`pda-sim`'s `phone socket`) by `test_linksync`;
   untested with a real device until the hardware exists.
 
+## Sync over Wi-Fi
+
+**File ▸ Sync over Wi-Fi** (Ctrl+Shift+W) does the same over the home network, faster and
+without Bluetooth (`os/docs/link.md` "Over Wi-Fi", `src/wifilink.cpp`, `src/wifipicker.cpp`).
+Everything sent is encrypted with a key made when pairing.
+
+- **On the Almanac:** Settings ▸ Desktop Sync ▸ On. It must be joined to the same network.
+- **Pairing, once:** **File ▸ Choose or Pair Wi-Fi Almanac…** lists the Almanacs found on the
+  network (mDNS, `_almanac-link._tcp`; **Add by Address…** if your network hides them: the
+  address is shown on the Almanac's Desktop Sync page). On the Almanac tap **Pair Computer…**,
+  then **Pair…** here: both screens show the same 6-digit number; say Yes here and tap Pair on
+  the Almanac. An Almanac keeps up to four computers; either side can forget the other.
+- After that, Sync over Wi-Fi goes straight to the Almanac used last (wherever its address
+  moved: it is found again by its id). The pairing keys are in the app's settings.
+- Tested against the simulator over a real local socket (`pda-sim --link-port`, the OS's
+  `tests/web/desksync.txt`) by `test_linksync`, pairing included; untested with a real device.
+
 ## Import and export
 
 **File ▸ Import…** (Ctrl+I) adds files from other programs to the open folder;

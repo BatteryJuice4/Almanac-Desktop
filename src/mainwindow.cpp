@@ -45,6 +45,8 @@
 #include "changes.h"
 #include "cleanup.h"
 #include "devicepicker.h"
+#include "wifilink.h"
+#include "wifipicker.h"
 #include "finder.h"
 #include "history.h"
 #include "link.h"
@@ -113,6 +115,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     auto *pickAct = new QAction(tr("Choose Bluetooth &Almanac…"), this);
     pickAct->setToolTip(tr("Find your Almanac over Bluetooth (or another one) and sync with it"));
     connect(pickAct, &QAction::triggered, this, [this] { syncOverBluetooth(true); });
+    wifiAct_ = new QAction(tr("Sync over &Wi-Fi"), this);
+    wifiAct_->setShortcut(QKeySequence(tr("Ctrl+Shift+W")));
+    wifiAct_->setToolTip(tr("Copy changes both ways between this folder and your Almanac, "
+                            "over Wi-Fi (encrypted)"));
+    wifiAct_->setEnabled(false);
+    connect(wifiAct_, &QAction::triggered, this, [this] { syncOverWifi(false); });
+    auto *wifiPickAct = new QAction(tr("Choose or Pair &Wi-Fi Almanac…"), this);
+    wifiPickAct->setToolTip(tr("Find Almanacs on this network, pair one, and sync with it"));
+    connect(wifiPickAct, &QAction::triggered, this, [this] { syncOverWifi(true); });
     importAct_ = new QAction(tr("&Import…"), this);
     importAct_->setShortcut(QKeySequence(tr("Ctrl+I")));
     importAct_->setToolTip(tr("Add calendars, contacts, tasks or text files from Google, Outlook, "
@@ -174,6 +185,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     file->addAction(syncAct_);
     file->addAction(linkAct_);
     file->addAction(pickAct);
+    file->addAction(wifiAct_);
+    file->addAction(wifiPickAct);
     auto *showAct = file->addAction(tr("Show C&hanges before Syncing"));
     showAct->setObjectName("sync-preview");
     showAct->setCheckable(true);
@@ -515,6 +528,7 @@ bool MainWindow::openCard(const QString &folder, bool ask)
     tabs_->setEnabled(true);
     syncAct_->setEnabled(true);
     linkAct_->setEnabled(true);
+    wifiAct_->setEnabled(true);
     importAct_->setEnabled(true);
     exportAct_->setEnabled(true);
     printAct_->setEnabled(true);
@@ -938,8 +952,33 @@ void MainWindow::syncOverBluetooth(bool choose)
     }
 }
 
-bool MainWindow::syncOverLink(LinkTransport *transport, const QString &deviceKey, const QString &label)
+void MainWindow::syncOverWifi(bool choose)
 {
+    if (!Card::instance().isOpen()) {
+        return;
+    }
+    wifilink::Pairing p;
+    if (choose || !WifiPicker::remembered(&p)) {
+        WifiPicker picker(this);
+        if (picker.exec() != QDialog::Accepted) {
+            return;
+        }
+        p = picker.chosen();
+    }
+    QString label = p.name.isEmpty() ? p.host : p.name;
+    if (!syncOverLink(new wifilink::Transport(p), "wifi:" + QString::fromLatin1(p.deviceId), label, true) &&
+        !choose) {
+        if (QMessageBox::question(this, tr("Wi-Fi Sync"),
+                                  tr("Look for your Almanac on the network again (or pair another one)?")) ==
+            QMessageBox::Yes) {
+            syncOverWifi(true);
+        }
+    }
+}
+
+bool MainWindow::syncOverLink(LinkTransport *transport, const QString &deviceKey, const QString &label, bool wifi)
+{
+    const QString title = wifi ? tr("Wi-Fi Sync") : tr("Bluetooth Sync");
     Card &c = Card::instance();
     transport->setParent(this);
     auto done = qScopeGuard([transport] { transport->deleteLater(); });
@@ -955,7 +994,7 @@ bool MainWindow::syncOverLink(LinkTransport *transport, const QString &deviceKey
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/link/" + key;
 
     QProgressDialog progress(tr("Connecting to %1…").arg(label), tr("Cancel"), 0, 0, this);
-    progress.setWindowTitle(tr("Bluetooth Sync"));
+    progress.setWindowTitle(title);
     progress.setWindowModality(Qt::WindowModal);
     progress.setMinimumDuration(0);
     progress.setMinimumWidth(380);
@@ -971,7 +1010,7 @@ bool MainWindow::syncOverLink(LinkTransport *transport, const QString &deviceKey
     QString why;
     if (!client.open(20000, &why)) {
         progress.close();
-        QMessageBox::warning(this, tr("Bluetooth Sync"), tr("Could not connect to %1.\n\n%2").arg(label, why));
+        QMessageBox::warning(this, title, tr("Could not connect to %1.\n\n%2").arg(label, why));
         return false;
     }
     LinkSync ls(&client, c.root(), dir);
@@ -981,7 +1020,7 @@ bool MainWindow::syncOverLink(LinkTransport *transport, const QString &deviceKey
         ls.finish();
         client.close();
         progress.close();
-        QMessageBox::warning(this, tr("Bluetooth Sync"), tr("The sync did not start.\n\n%1").arg(why));
+        QMessageBox::warning(this, title, tr("The sync did not start.\n\n%1").arg(why));
         return true;
     }
     bool merge = ls.firstSync() || ls.mergeNext();
@@ -1014,8 +1053,9 @@ bool MainWindow::syncOverLink(LinkTransport *transport, const QString &deviceKey
     reactivate.dismiss();
     static_cast<Tab *>(tabs_->currentWidget())->activate(true);
     QString name = ls.deviceName().isEmpty() ? label : ls.deviceName();
-    statusBar()->showMessage(tr("Synced with %1 over Bluetooth.").arg(name));
-    showSyncResult(r, tr("Bluetooth Sync"),
+    statusBar()->showMessage(wifi ? tr("Synced with %1 over Wi-Fi.").arg(name)
+                                  : tr("Synced with %1 over Bluetooth.").arg(name));
+    showSyncResult(r, title,
                    merge ? tr("Merged with %1.").arg(name) : tr("Synced with %1.").arg(name));
     return true;
 }

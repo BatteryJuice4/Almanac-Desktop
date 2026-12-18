@@ -114,6 +114,31 @@ void hal_net_close(int h)
     (void)h;
 }
 
+/* The device's Wi-Fi sync listener (HAL 7): not on a PC, which is the other end. */
+int hal_net_listen(uint16_t port)
+{
+    (void)port;
+    return HAL_NET_E_NO_NET;
+}
+
+void hal_net_unlisten(void) {}
+
+bool hal_net_peer(int h, char *out, int cap)
+{
+    (void)h;
+    (void)out;
+    (void)cap;
+    return false;
+}
+
+void hal_net_advertise(const char *name, const char *service, uint16_t port, const char *txt)
+{
+    (void)name;
+    (void)service;
+    (void)port;
+    (void)txt;
+}
+
 int hal_net_cert(int h, uint8_t hash[32], bool *trusted)
 {
     (void)h;

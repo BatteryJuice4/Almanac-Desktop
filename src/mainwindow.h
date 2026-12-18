@@ -36,9 +36,11 @@ class MainWindow : public QMainWindow
     // Syncs the open folder with the Almanac used last over Bluetooth (`choose`, or none
     // yet: find one first).
     void syncOverBluetooth(bool choose);
+    void syncOverWifi(bool choose);
     // Syncs over a PDA Link connection (taken over); `deviceKey` names the device's sync
     // state. False if it could not connect.
-    bool syncOverLink(LinkTransport *transport, const QString &deviceKey, const QString &label);
+    bool syncOverLink(LinkTransport *transport, const QString &deviceKey, const QString &label,
+                      bool wifi = false);
     // Imports files into the open folder (asks for them if empty).
     void importFiles(QStringList files = {});
     // Exports the open folder's data (asks what and where if `dir` is empty; else all).
@@ -75,6 +77,7 @@ class MainWindow : public QMainWindow
     int lastTab_ = -1;
     QAction *syncAct_;
     QAction *linkAct_;
+    QAction *wifiAct_;
     QAction *importAct_;
     QAction *exportAct_;
     QAction *printAct_;

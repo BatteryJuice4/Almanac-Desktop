@@ -95,6 +95,9 @@ os/         the Almanac OS repo (submodule, pinned)
       `src/firmware.cpp`, `src/dialogs.cpp`; the UF2 copy is untested with a real device).
 - [x] Sync over Bluetooth LE (PDA Link, `os/docs/link.md`) (2026-11-24, `src/linksync.cpp`;
       tested against the simulator over TCP, untested with real Bluetooth hardware).
+- [x] Sync over Wi-Fi (PDA Link over TCP, mDNS, pairing with a code, AES-256-GCM through the
+      OS's `os/linksec.c`) (2026-12-18, `src/wifilink.cpp`, `src/wifipicker.cpp`; tested against
+      the simulator's `--link-port` by `test_linksync`, untested with a real device).
 - [x] Import / export for Google, Outlook, Thunderbird (standard files) (2026-11-24,
       `src/transfer.cpp`, `tests/test_transfer.cpp`).
 - [x] Windows and macOS builds (2026-12-01): GitHub Actions on every push

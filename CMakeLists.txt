@@ -77,6 +77,8 @@ add_library(almanac_ui STATIC
     src/link.cpp
     src/linksync.cpp
     src/devicepicker.cpp
+    src/wifilink.cpp
+    src/wifipicker.cpp
     src/transfer.cpp
     src/storeclient.cpp
     src/storewindow.cpp
@@ -146,7 +148,8 @@ add_test(NAME desktop.store COMMAND test_store ${CMAKE_CURRENT_BINARY_DIR}/test-
 # beside this one: ../Pico-PDA/build-sim/pda-sim, or set ALMANAC_PDA_SIM).
 set(ALMANAC_PDA_SIM ${CMAKE_CURRENT_SOURCE_DIR}/../Pico-PDA/build-sim/pda-sim CACHE FILEPATH
     "pda-sim for the PDA Link test (empty: packets only)")
-add_executable(test_linksync tests/test_linksync.cpp src/link.cpp src/linksync.cpp src/sync.cpp src/card.cpp)
+add_executable(test_linksync tests/test_linksync.cpp src/link.cpp src/linksync.cpp src/sync.cpp src/card.cpp
+               src/wifilink.cpp)
 target_include_directories(test_linksync PRIVATE src)
 target_link_libraries(test_linksync PRIVATE almanac_core Qt6::Network Qt6::Bluetooth)
 set(linksync_args ${CMAKE_CURRENT_BINARY_DIR}/test-linksync ${ALMANAC_OS_DIR})

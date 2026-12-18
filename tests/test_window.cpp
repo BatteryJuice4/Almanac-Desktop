@@ -16,6 +16,8 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
+#include <QListWidget>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QStandardPaths>
@@ -33,6 +35,7 @@
 #include "bookstab.h"
 #include "finder.h"
 #include "history.h"
+#include "wifipicker.h"
 #include "mainwindow.h"
 #include "picturestab.h"
 #include "backup.h"
@@ -1068,6 +1071,45 @@ class TestWindow : public QObject
         QCOMPARE(QSettings().value("ui/theme").toString(), QString("light"));
         action(w, "Dark")->trigger();
         QVERIFY(Theme::isDark());
+    }
+
+    // File > Sync over Wi-Fi's dialog: a computer paired before is listed (not seen on the
+    // network now), can be synced with or forgotten; one given by address is not paired yet.
+    void wifiPicker()
+    {
+        wifilink::Pairing p;
+        p.deviceId = "0123456789abcdef";
+        p.name = "Ray's Almanac";
+        p.host = "192.168.1.23";
+        p.key = QByteArray(32, 'k');
+        wifilink::savePairing(p);
+        WifiPicker d;
+        d.resize(460, 320);
+        d.show();
+        auto *list = d.findChild<QListWidget *>();
+        QVERIFY(list);
+        QCOMPARE(list->count(), 1);
+        QVERIFY(list->item(0)->text().contains("Ray's Almanac"));
+        QVERIFY(list->item(0)->text().contains("paired, not seen now"));
+        QPushButton *sync = nullptr, *forget = nullptr;
+        for (QPushButton *b : d.findChildren<QPushButton *>()) {
+            if (b->text() == "Sync") {
+                sync = b;
+            } else if (b->text() == "Forget") {
+                forget = b;
+            }
+        }
+        QVERIFY(sync && sync->isEnabled() && forget && forget->isEnabled());
+        shot(d, "wifi_picker");
+        sync->click();
+        QCOMPARE(d.result(), (int)QDialog::Accepted);
+        QCOMPARE(d.chosen().deviceId, QByteArray("0123456789abcdef"));
+        wifilink::Pairing again;
+        QVERIFY(WifiPicker::remembered(&again));
+        wifilink::forget(p.deviceId);
+        QVERIFY(!WifiPicker::remembered(&again));
+        QVERIFY(wifilink::clientId().size() == 16);
+        QCOMPARE(wifilink::clientId(), wifilink::clientId()); /* made once */
     }
 };
 
