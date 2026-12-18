@@ -103,6 +103,10 @@ os/         the Almanac OS repo (submodule, pinned)
 - [x] Encrypted backups (2026-12-18, `src/cryptbackup.cpp`, `docs/backup-format.md`): one
       `.almanac-backup` file each, X25519 + AES-256-GCM in 1 MB pieces, the private key locked by
       the password (PBKDF2, 600,000 rounds) and carried in every file; `test_backup`.
+- [x] Voice memos as text (2026-12-18, `src/transcribe.cpp`, `src/voicetab.cpp`): whisper.cpp
+      (submodule `third_party/whisper.cpp`, MIT, CPU only, always -O2), models downloaded by the
+      user, text in `PDA/voice/<name>.txt`; `test_transcribe` (speech with
+      `ALMANAC_TEST_SPEECH_MODEL`), `test_window` voiceTab.
 - [x] Import / export for Google, Outlook, Thunderbird (standard files) (2026-11-24,
       `src/transfer.cpp`, `tests/test_transfer.cpp`).
 - [x] Windows and macOS builds (2026-12-01): GitHub Actions on every push

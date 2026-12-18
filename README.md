@@ -116,6 +116,19 @@ Link protocol (`os/docs/link.md`, `src/link.cpp`, `src/linksync.cpp`).
 - Tested against the device simulator (`pda-sim`'s `phone socket`) by `test_linksync`;
   untested with a real device until the hardware exists.
 
+## Voice memos as text
+
+The **Voice** tab lists Voice Memo's recordings (`PDA/voice/`) with their text. **Transcribe**
+(chosen recordings) or **Transcribe All New** turns speech into text **on this computer** with
+whisper.cpp; nothing recorded is sent anywhere. The first time, **Speech Model…** downloads a
+Whisper model once (Tiny 75 MB to Small 466 MB; English-only ones are faster for English; or a
+model file of your own) and sets the language spoken. The text can be corrected, copied, or made
+into a memo with a link to the recording, and is kept beside it as `PDA/voice/<name>.txt`, where
+the Almanac finds it (Voice Memo's Attach to New Memo includes it). whisper.cpp is the submodule
+`third_party/whisper.cpp` (`git submodule update --init`); without it Desktop builds with no
+transcribing. The test `desktop.transcribe` checks real speech when `ALMANAC_TEST_SPEECH_MODEL`
+names a model file (e.g. `ggml-tiny.en.bin`).
+
 ## Encrypted backups
 
 **File ▸ Encrypt Backups…** makes each backup one file that only your backup password opens, here

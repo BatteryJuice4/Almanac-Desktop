@@ -50,6 +50,7 @@
 #include "cleanup.h"
 #include "devicepicker.h"
 #include "devicetab.h"
+#include "voicetab.h"
 #include "wifilink.h"
 #include "wifipicker.h"
 #include "finder.h"
@@ -75,17 +76,21 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     tabs_ = new QTabWidget(this);
     Tab *pages[] = {new CalendarTab(tabs_), new ContactsTab(tabs_), new TodoTab(tabs_),
                     new MemoTab(tabs_), new PicturesTab(tabs_), new BooksTab(tabs_),
-                    new DeviceTab(tabs_)};
+                    new VoiceTab(tabs_), new DeviceTab(tabs_)};
     const char *names[] = {QT_TR_NOOP("Date Book"), QT_TR_NOOP("Address"), QT_TR_NOOP("To Do"),
                            QT_TR_NOOP("Memos"), QT_TR_NOOP("Pictures"), QT_TR_NOOP("Books"),
-                           QT_TR_NOOP("Device")};
+                           QT_TR_NOOP("Voice"), QT_TR_NOOP("Device")};
     for (int i = 0; i < int(std::size(pages)); i++) {
         tabs_->addTab(pages[i], tr(names[i]));
         connect(pages[i], &Tab::touched, this, &MainWindow::showUndo);
         connect(pages[i], &Tab::status, this,
                 [this](const QString &s) { statusBar()->showMessage(s); });
     }
-    auto *device = static_cast<DeviceTab *>(pages[6]);
+    connect(static_cast<VoiceTab *>(pages[6]), &VoiceTab::memoMade, this, [this, pages](const QString &name) {
+        tabs_->setCurrentWidget(pages[3]);
+        pages[3]->reveal(name);
+    });
+    auto *device = static_cast<DeviceTab *>(pages[7]);
     connect(device, &DeviceTab::readRequested, this, [this] { readDevice(); });
     connect(device, &DeviceTab::updatesRequested, this, [this] { openStore({}, "updates"); });
     connect(device, &DeviceTab::firmwareRequested, this, [this] { runFirmwareUpdate(this); });

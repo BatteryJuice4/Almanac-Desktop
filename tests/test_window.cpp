@@ -46,6 +46,9 @@
 #include "sync.h"
 #include "theme.h"
 #include "weekview.h"
+#include "voicetab.h"
+#include "transcribe.h"
+#include <QPlainTextEdit>
 
 static void put(const QString &path, const QByteArray &text)
 {
@@ -1113,6 +1116,63 @@ class TestWindow : public QObject
         QCOMPARE(wifilink::clientId(), wifilink::clientId()); /* made once */
     }
 
+    // The Voice tab: the card's recordings with their text; the text corrected and saved beside
+    // the recording; a new memo with a link to it and its text.
+    void voiceTab()
+    {
+        const QString dir = card_ + "/PDA/voice/";
+        auto wav = [](double seconds) { // 16 kHz 16-bit mono silence
+            QByteArray d = "RIFF____WAVEfmt ";
+            const quint32 n = quint32(seconds * 16000) * 2;
+            auto u32 = [&](quint32 v) { for (int i = 0; i < 4; i++) d.append(char(v >> (8 * i))); };
+            auto u16 = [&](quint16 v) { d.append(char(v)); d.append(char(v >> 8)); };
+            u32(16); u16(1); u16(1); u32(16000); u32(32000); u16(2); u16(16);
+            d += "data"; u32(n);
+            return d + QByteArray(int(n), '\0');
+        };
+        put(dir + "2026-12-06_15-30-12.wav", wav(42));
+        put(dir + "2026-12-06_15-30-12.txt", "Remember to buy milk.\n\nAnd call the plumber about the kitchen tap.\n");
+        put(dir + "Standup notes.wav", wav(95));
+        MainWindow w;
+        openDay(w, QDate(2026, 12, 8));
+        auto *tabs = w.findChild<QTabWidget *>();
+        QCOMPARE(tabs->tabText(6), QString("Voice"));
+        tabs->setCurrentIndex(6);
+        auto *tab = w.findChild<VoiceTab *>();
+        auto *list = child<QTreeWidget>(w, "voiceList");
+        QCOMPARE(list->topLevelItemCount(), 2);
+        QTreeWidgetItem *memo = nullptr, *standup = nullptr;
+        for (int i = 0; i < 2; i++) {
+            QTreeWidgetItem *it = list->topLevelItem(i);
+            (it->text(0) == "Standup notes" ? standup : memo) = it;
+        }
+        QVERIFY(memo && standup);
+        QCOMPARE(memo->text(2), QString("0:42"));
+        QCOMPARE(standup->text(2), QString("1:35"));
+        QVERIFY(memo->text(3).startsWith("Remember to buy milk. And call"));
+        QCOMPARE(standup->text(3), QString("—"));
+        // corrected by hand: saved beside the recording when leaving it
+        list->setCurrentItem(memo);
+        auto *text = child<QPlainTextEdit>(w, "voiceText");
+        QVERIFY(text->toPlainText().startsWith("Remember to buy milk."));
+        text->setPlainText("Remember to buy oat milk.\n\nAnd call the plumber about the kitchen tap.");
+        text->document()->setModified(true);
+        list->setCurrentItem(standup);
+        QCOMPARE(get(dir + "2026-12-06_15-30-12.txt"),
+                 QByteArray("Remember to buy oat milk.\n\nAnd call the plumber about the kitchen tap.\n"));
+        list->setCurrentItem(memo);
+        shot(w, "voice_tab");
+        // a new memo: the title, the link the device writes, the text
+        const QString name = tab->makeMemo(dir + "2026-12-06_15-30-12.wav");
+        QVERIFY(!name.isEmpty());
+        QCOMPARE(get(card_ + "/PDA/memos/" + name),
+                 QByteArray("Voice memo 2026-12-06_15-30-12\n\n[Voice memo: 2026-12-06_15-30-12 (0:42)]"
+                            "(../voice/2026-12-06_15-30-12.wav)\n\nRemember to buy oat milk.\n\nAnd call the "
+                            "plumber about the kitchen tap.\n"));
+        QString why;
+        QVERIFY(Transcribe::readWav(dir + "Standup notes.wav", &why).size() == 95 * 16000);
+    }
+
     // The Device page: the summary the device left on the card (os/devinfo.c), a week of
     // battery history, space, and the card's apps.
     void deviceTab()
@@ -1152,8 +1212,8 @@ class TestWindow : public QObject
         MainWindow w;
         openDay(w, QDate(2026, 12, 8));
         auto *tabs = w.findChild<QTabWidget *>();
-        QCOMPARE(tabs->tabText(6), QString("Device"));
-        tabs->setCurrentIndex(6);
+        QCOMPARE(tabs->tabText(7), QString("Device"));
+        tabs->setCurrentIndex(7);
         auto *tab = w.findChild<DeviceTab *>();
         QVERIFY(tab && tab->info().valid);
         bool saw = false;

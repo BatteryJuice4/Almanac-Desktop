@@ -84,6 +84,8 @@ add_library(almanac_ui STATIC
     src/wifipicker.cpp
     src/devicetab.cpp
     src/cryptbackup.cpp
+    src/transcribe.cpp
+    src/voicetab.cpp
     src/transfer.cpp
     src/storeclient.cpp
     src/storewindow.cpp
@@ -97,6 +99,33 @@ target_include_directories(almanac_ui PUBLIC src)
 target_compile_options(almanac_ui PRIVATE -Wall -Wextra)
 target_compile_definitions(almanac_ui PRIVATE ALMANAC_DESKTOP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(almanac_ui PUBLIC almanac_core Qt6::Widgets Qt6::PrintSupport Qt6::Network Qt6::Bluetooth)
+# Speech to text for voice memos, on this computer (whisper.cpp, MIT; src/transcribe.h). Built when
+# its submodule is there; CPU only, portable code (no -march=native) so the downloads run anywhere.
+option(ALMANAC_WHISPER "Transcribe voice memos with whisper.cpp" ON)
+if(ALMANAC_WHISPER AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/whisper.cpp/CMakeLists.txt)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+    set(WHISPER_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+    set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+    set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+    set(GGML_METAL OFF CACHE BOOL "" FORCE) # CPU only on macOS too: no Metal library to ship
+    add_subdirectory(third_party/whisper.cpp EXCLUDE_FROM_ALL)
+    if(NOT MSVC) # speech recognition is many times slower unoptimised: -O2 in a debug build too
+        foreach(t whisper ggml ggml-base ggml-cpu)
+            if(TARGET ${t})
+                target_compile_options(${t} PRIVATE -O2)
+            endif()
+        endforeach()
+    endif()
+    target_link_libraries(almanac_ui PUBLIC whisper)
+    target_compile_definitions(almanac_ui PRIVATE ALMANAC_WHISPER)
+    message(STATUS "Voice memos: transcribed with whisper.cpp")
+else()
+    message(STATUS "Voice memos: no transcribing (third_party/whisper.cpp missing)")
+endif()
+
 add_executable(almanac-desktop src/main.cpp assets/icons.qrc)
 if(WIN32) # no console window beside the app; its icon and version in Explorer
     enable_language(RC)
@@ -138,6 +167,12 @@ add_executable(test_backup tests/test_backup.cpp src/backup.cpp src/cryptbackup.
 target_include_directories(test_backup PRIVATE src)
 target_link_libraries(test_backup PRIVATE almanac_core Qt6::Core)
 add_test(NAME desktop.backup COMMAND test_backup ${CMAKE_CURRENT_BINARY_DIR}/test-backup)
+add_executable(test_transcribe tests/test_transcribe.cpp)
+target_link_libraries(test_transcribe PRIVATE almanac_ui)
+add_test(NAME desktop.transcribe COMMAND test_transcribe ${CMAKE_CURRENT_BINARY_DIR}/test-transcribe)
+# The speech check (whisper.cpp's sample) with a model given as ALMANAC_TEST_SPEECH_MODEL.
+set_tests_properties(desktop.transcribe PROPERTIES ENVIRONMENT
+    "ALMANAC_TEST_SPEECH_SAMPLE=${CMAKE_CURRENT_SOURCE_DIR}/third_party/whisper.cpp/samples/jfk.wav;QT_QPA_PLATFORM=offscreen")
 add_executable(test_apps tests/test_apps.cpp src/apps.cpp src/backup.cpp src/firmware.cpp src/card.cpp)
 target_include_directories(test_apps PRIVATE src)
 target_link_libraries(test_apps PRIVATE almanac_core Qt6::Gui)

@@ -29,7 +29,7 @@ int main(int argc, char **argv)
     // For checking the window without a screen (QT_QPA_PLATFORM=offscreen).
     QCommandLineOption shot("screenshot", QApplication::tr("Save the window as FILE and quit."),
                             "FILE");
-    QCommandLineOption tab("tab", QApplication::tr("Show tab N (0-6) first."), "N");
+    QCommandLineOption tab("tab", QApplication::tr("Show tab N (0-7) first."), "N");
     QCommandLineOption syncOpt("sync", QApplication::tr("Sync with the card CARD first."), "CARD");
     args.addOption(syncOpt);
     QCommandLineOption linkTcp("link-tcp",
