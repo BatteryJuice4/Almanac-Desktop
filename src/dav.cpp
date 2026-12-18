@@ -119,7 +119,12 @@ QList<Resource> parseNs(const QByteArray &body, const QUrl &base)
 {
     QList<Resource> out;
     QDomDocument doc;
-    if (!doc.setContent(body, QDomDocument::ParseOption::UseNamespaceProcessing)) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    const bool parsed = bool(doc.setContent(body, QDomDocument::ParseOption::UseNamespaceProcessing));
+#else
+    const bool parsed = doc.setContent(body, true); // (Qt 6.4, as on Ubuntu 24.04)
+#endif
+    if (!parsed) {
         return out;
     }
     auto child = [](const QDomElement &e, const QString &name) {
